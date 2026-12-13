@@ -1,0 +1,694 @@
+import React, { Component, useEffect, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
+import {
+  Atom,
+  Beaker,
+  GraduationCap,
+  Layers,
+  Settings,
+  ShieldCheck,
+  Trophy,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import type {
+  AppModule,
+  Molecule3D,
+  QuizStats,
+  SavedScanRecord,
+} from './types/chemistry';
+import {
+  applyStudioThemeToElement,
+  resolveStudioTheme,
+  type StudioThemeId,
+} from './theme/studioThemes';
+import { LACTIC_ACID_R } from './chemistry/presets';
+import {
+  signInWithGoogle,
+  signOutUser,
+  subscribeAuthState,
+} from './services/firebase';
+import {
+  buildBackupPayload,
+  DEFAULT_QUIZ_STATS,
+  deleteMoleculeLocal,
+  deleteScanLocal,
+  exportBackupWithWebShare,
+  loadLocalStudyData,
+  parseBackupJson,
+  replaceAllLocalData,
+  saveLastExportedAtLocal,
+  saveMoleculeLocal,
+  saveQuizStatsLocal,
+  saveScanLocal,
+} from './services/storage';
+import { HomeWorkspace } from './components/HomeWorkspace';
+import { OrganicHubWorkspace, type OrganicHubTab } from './components/OrganicHubWorkspace';
+import { InorganicWorkspace, type InorganicSubTab } from './components/InorganicWorkspace';
+import { PhysicalWorkspace, type PhysicalSubTab } from './components/PhysicalWorkspace';
+import { QuizHubWorkspace, type QuizHubTab } from './components/QuizHubWorkspace';
+import { LabHubWorkspace, type LabHubTab } from './components/LabHubWorkspace';
+import { SettingsAuthModal } from './components/SettingsAuthModal';
+import { CommandPaletteModal } from './components/CommandPaletteModal';
+import { BrandLogo } from './components/BrandLogo';
+import { ThemeSwitcherPopover } from './components/ThemeSwitcherPopover';
+import {
+  readSensoryPreferences,
+  saveSensoryPreferences,
+  subscribeSensoryPreferences,
+  triggerSensoryFeedback,
+  type SensoryPreferences,
+} from './services/sensoryFeedback';
+
+const THEME_STORAGE_KEY = 'stereolab_theme_mode';
+const MASTERED_TOPICS_KEY = 'stereolab_mastered_topics_v1';
+const MASTERED_FLASHCARDS_KEY = 'stereolab_mastered_flashcards_v1';
+
+class AppErrorBoundary extends Component<
+  { children: React.ReactNode },
+  { error: Error | null }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { error: null };
+  }
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center p-6">
+          <div className="max-w-md w-full p-6 ios-card space-y-3">
+            <h1 className="font-display text-lg font-bold text-rose-500">
+              StereoLab 3D encountered an error
+            </h1>
+            <p className="text-xs text-[var(--text-secondary)] font-mono-tabular break-words">
+              {this.state.error.message}
+            </p>
+            <button
+              type="button"
+              onClick={() => this.setState({ error: null })}
+              className="px-4 py-2 rounded-full bg-[#7C5CFF] text-white text-xs font-semibold"
+            >
+              Reload Workspace
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+const NAV_ITEMS: Array<{
+  id: AppModule;
+  label: string;
+  shortLabel: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: 'organic', label: 'Organic', shortLabel: 'Organic', icon: GraduationCap },
+  { id: 'inorganic', label: 'Inorganic', shortLabel: 'Inorganic', icon: Layers },
+  { id: 'physical', label: 'Physical', shortLabel: 'Physical', icon: Beaker },
+  { id: 'quiz', label: 'Quizzes', shortLabel: 'Quizzes', icon: Trophy },
+  { id: 'lab', label: '3D Lab', shortLabel: '3D Lab', icon: Atom },
+];
+
+function readLocalStringArray(key: string): string[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export default function App() {
+  const [activeModule, setActiveModule] = useState<AppModule>('home');
+  const [themeId, setThemeId] = useState<StudioThemeId>(() => {
+    try {
+      const stored = localStorage.getItem(THEME_STORAGE_KEY);
+      return resolveStudioTheme(stored).id;
+    } catch {
+      return resolveStudioTheme(null).id;
+    }
+  });
+  const activeTheme = resolveStudioTheme(themeId);
+
+  // Synchronize Tailwind `.dark` class, `data-theme`, and semantic CSS variables on <html>
+  useEffect(() => {
+    applyStudioThemeToElement(document.documentElement, activeTheme);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, activeTheme.id);
+    } catch {
+      // ignore storage errors
+    }
+  }, [activeTheme]);
+
+  // Active 3D Lab molecule + Undo/Redo history stack
+  const [history, setHistory] = useState<Molecule3D[]>([LACTIC_ACID_R]);
+  const [historyIdx, setHistoryIdx] = useState(0);
+  const activeMolecule = history[historyIdx] ?? LACTIC_ACID_R;
+
+  // Cross-section deep-jump targets
+  const [pendingPubChemQuery, setPendingPubChemQuery] = useState<string | null>(null);
+  const [requestedOrganicTab, setRequestedOrganicTab] = useState<OrganicHubTab | null>(null);
+  const [requestedInorganicTab, setRequestedInorganicTab] = useState<InorganicSubTab | null>(null);
+  const [requestedPhysicalTab, setRequestedPhysicalTab] = useState<PhysicalSubTab | null>(null);
+  const [requestedQuizTab, setRequestedQuizTab] = useState<QuizHubTab | null>(null);
+  const [requestedQuizChapterId, setRequestedQuizChapterId] = useState<string | null>(null);
+  const [requestedLabTab, setRequestedLabTab] = useState<LabHubTab | null>(null);
+  const [requestedArOpen, setRequestedArOpen] = useState(false);
+
+  // Syllabus & Flashcard mastery persisted locally
+  const [masteredTopicIds, setMasteredTopicIds] = useState<string[]>(() =>
+    readLocalStringArray(MASTERED_TOPICS_KEY),
+  );
+  const [masteredFlashcardIds, setMasteredFlashcardIds] = useState<string[]>(() =>
+    readLocalStringArray(MASTERED_FLASHCARDS_KEY),
+  );
+
+  // Local IndexedDB study state
+  const [savedMolecules, setSavedMolecules] = useState<Molecule3D[]>([]);
+  const [savedScans, setSavedScans] = useState<SavedScanRecord[]>([]);
+  const [quizStats, setQuizStats] = useState<QuizStats>(DEFAULT_QUIZ_STATS);
+  const [lastExportedAt, setLastExportedAt] = useState<string | null>(null);
+
+  // Standard Firebase Auth state (openid, email, profile only)
+  const [user, setUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [sensoryPrefs, setSensoryPrefs] = useState<SensoryPreferences>(() =>
+    readSensoryPreferences(),
+  );
+
+  useEffect(() => {
+    return subscribeSensoryPreferences((next) => setSensoryPrefs(next));
+  }, []);
+
+  // Global Ctrl+K / Cmd+K shortcut for instant JEE Command Palette
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandPaletteOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const latestDataRef = useRef({
+    molecules: savedMolecules,
+    scans: savedScans,
+    quizStats,
+    lastExportedAt,
+  });
+  latestDataRef.current = {
+    molecules: savedMolecules,
+    scans: savedScans,
+    quizStats,
+    lastExportedAt,
+  };
+
+  useEffect(() => {
+    void loadLocalStudyData().then((snap) => {
+      setSavedMolecules(snap.molecules);
+      setSavedScans(snap.scans);
+      setQuizStats(snap.quizStats);
+      setLastExportedAt(snap.lastExportedAt);
+    });
+
+    const unsub = subscribeAuthState((u) => {
+      setUser(u);
+    });
+    return () => {
+      unsub();
+    };
+  }, []);
+
+  const toggleMasteredTopic = (topicId: string) => {
+    setMasteredTopicIds((prev) => {
+      const next = prev.includes(topicId)
+        ? prev.filter((id) => id !== topicId)
+        : [...prev, topicId];
+      try {
+        localStorage.setItem(MASTERED_TOPICS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const toggleMasteredFlashcard = (cardId: string) => {
+    setMasteredFlashcardIds((prev) => {
+      const next = prev.includes(cardId)
+        ? prev.filter((id) => id !== cardId)
+        : [...prev, cardId];
+      try {
+        localStorage.setItem(MASTERED_FLASHCARDS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const handleChangeMolecule = (next: Molecule3D, pushHistory = true) => {
+    if (!pushHistory) {
+      setHistory((prev) => {
+        const copy = [...prev];
+        copy[historyIdx] = next;
+        return copy;
+      });
+      return;
+    }
+    setHistory((prev) => [...prev.slice(0, historyIdx + 1), next].slice(-30));
+    setHistoryIdx((idx) => Math.min(idx + 1, 29));
+  };
+
+  const handleOpenInLab = (mol: Molecule3D) => {
+    handleChangeMolecule(mol, true);
+    setRequestedLabTab('builder');
+    setActiveModule('lab');
+  };
+
+  const jumpToOrganicTab = (tab: OrganicHubTab) => {
+    setRequestedOrganicTab(tab);
+    setActiveModule('organic');
+  };
+
+  const jumpToPhysicalTab = (tab: PhysicalSubTab) => {
+    setRequestedPhysicalTab(tab);
+    setActiveModule('physical');
+  };
+
+  const jumpToQuizTab = (tab: QuizHubTab, chapterId?: string) => {
+    setRequestedQuizTab(tab);
+    setRequestedQuizChapterId(chapterId ?? null);
+    setActiveModule('quiz');
+  };
+
+  const jumpToLabTab = (tab: LabHubTab) => {
+    setRequestedLabTab(tab);
+    setActiveModule('lab');
+  };
+
+  const handleSaveMolecule = async (mol: Molecule3D) => {
+    await saveMoleculeLocal(mol);
+    const updated = await loadLocalStudyData();
+    setSavedMolecules(updated.molecules);
+  };
+
+  const handleDeleteMolecule = async (id: string) => {
+    await deleteMoleculeLocal(id);
+    const updated = await loadLocalStudyData();
+    setSavedMolecules(updated.molecules);
+  };
+
+  const handleSaveScan = async (scan: SavedScanRecord) => {
+    await saveScanLocal(scan);
+    const updated = await loadLocalStudyData();
+    setSavedScans(updated.scans);
+  };
+
+  const handleDeleteScan = async (id: string) => {
+    await deleteScanLocal(id);
+    const updated = await loadLocalStudyData();
+    setSavedScans(updated.scans);
+  };
+
+  const handleUpdateQuizStats = async (nextStats: QuizStats) => {
+    setQuizStats(nextStats);
+    await saveQuizStatsLocal(nextStats);
+  };
+
+  const handleGoogleSignIn = async () => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      const signedInUser = await signInWithGoogle();
+      setUser(signedInUser);
+    } catch (err) {
+      setAuthError(
+        err instanceof Error ? err.message : 'Google Sign-In was cancelled or failed.',
+      );
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    await signOutUser();
+    setUser(null);
+  };
+
+  const handleShareJsonBackup = async (): Promise<string> => {
+    const payload = buildBackupPayload(latestDataRef.current);
+    const res = await exportBackupWithWebShare(payload, true);
+    if (res.status === 'cancelled') {
+      return 'Share sheet dismissed.';
+    }
+    const now = new Date().toISOString();
+    setLastExportedAt(now);
+    await saveLastExportedAtLocal(now);
+    return res.status === 'shared'
+      ? `Shared ${res.filename} via system share sheet.`
+      : `Web Share file export unavailable on this browser — downloaded ${res.filename} directly.`;
+  };
+
+  const handleDownloadJsonBackup = async (): Promise<string> => {
+    const payload = buildBackupPayload(latestDataRef.current);
+    const res = await exportBackupWithWebShare(payload, false);
+    const now = new Date().toISOString();
+    setLastExportedAt(now);
+    await saveLastExportedAtLocal(now);
+    return `Downloaded ${res.filename} from IndexedDB.`;
+  };
+
+  const handleImportJsonFile = async (file: File) => {
+    const text = await file.text();
+    const parsed = parseBackupJson(text);
+    await replaceAllLocalData(parsed);
+    const reloaded = await loadLocalStudyData();
+    setSavedMolecules(reloaded.molecules);
+    setSavedScans(reloaded.scans);
+    setQuizStats(reloaded.quizStats);
+  };
+
+  return (
+    <AppErrorBoundary>
+      <div className="h-[100dvh] w-full max-w-full overflow-hidden flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+        {/* Architectural 3-Zone Top Navigation Bar */}
+        <header className="shrink-0 h-14 sm:h-15 px-3 sm:px-5 lg:px-6 bg-[var(--bg-surface)] border-b border-[var(--border-hairline)] flex items-center justify-between gap-2 sm:gap-4 lg:gap-8 relative z-50 w-full max-w-full">
+          {/* Zone 1: Brand Lockup (Returns to Home Studio) */}
+          <button
+            type="button"
+            data-testid="nav-home"
+            aria-label="StereoLab 3D Home Studio"
+            aria-current={activeModule === 'home' ? 'page' : undefined}
+            onClick={() => setActiveModule('home')}
+            className="flex items-center gap-2 sm:gap-2.5 text-left min-w-0 shrink group cursor-pointer"
+          >
+            <BrandLogo
+              size="md"
+              className="group-hover:scale-[1.04] transition-transform duration-150"
+            />
+            <span className="font-display text-[15px] sm:text-base font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap truncate">
+              StereoLab 3D
+            </span>
+          </button>
+
+          {/* Zone 2: Crisp 5-Section Studio Navigation (>= 768px) */}
+          <nav
+            aria-label="Primary navigation"
+            className="hidden md:flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] shrink-0"
+          >
+            {NAV_ITEMS.map(({ id, label, shortLabel, icon: Icon }) => {
+              const active = activeModule === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  data-testid={`nav-${id}`}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => setActiveModule(id)}
+                  style={
+                    active
+                      ? {
+                          backgroundColor: 'var(--accent-primary)',
+                          color: 'var(--accent-contrast)',
+                        }
+                      : undefined
+                  }
+                  className={`px-3 lg:px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                    active
+                      ? 'shadow-xs'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="lg:hidden">{shortLabel}</span>
+                  <span className="hidden lg:inline">{label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Zone 3: Subtle Audio Toggle + Theme Studio Switcher + Settings & BYOK */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              data-testid="header-audio-toggle-btn"
+              aria-pressed={sensoryPrefs.audioEnabled}
+              aria-label={
+                sensoryPrefs.audioEnabled
+                  ? 'Mute subtle sound effects'
+                  : 'Enable subtle sound effects'
+              }
+              title={
+                sensoryPrefs.audioEnabled
+                  ? 'Audio cues on (click to mute)'
+                  : 'Audio cues muted (click to enable)'
+              }
+              onClick={() => {
+                const next = saveSensoryPreferences({
+                  audioEnabled: !sensoryPrefs.audioEnabled,
+                });
+                if (next.audioEnabled) {
+                  triggerSensoryFeedback('atomSelect', { element: 'O' });
+                }
+              }}
+              className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                sensoryPrefs.audioEnabled
+                  ? 'bg-[var(--bg-surface-muted)] border-[var(--border-hairline)] text-[var(--text-primary)] hover:border-[var(--accent-primary)]'
+                  : 'bg-[var(--bg-surface-muted)]/60 border-[var(--border-hairline)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {sensoryPrefs.audioEnabled ? (
+                <Volume2
+                  className="w-4 h-4 shrink-0"
+                  style={{ color: 'var(--accent-secondary)' }}
+                />
+              ) : (
+                <VolumeX className="w-4 h-4 shrink-0" />
+              )}
+            </button>
+
+            <ThemeSwitcherPopover
+              activeTheme={activeTheme}
+              onSelectTheme={setThemeId}
+            />
+
+            <button
+              type="button"
+              data-testid="open-settings-btn"
+              onClick={() => setSettingsOpen(true)}
+              aria-label="Open Settings and Gemini API Key"
+              className="h-9 px-2.5 sm:px-3 rounded-xl bg-[var(--bg-surface-muted)] hover:border-[var(--accent-primary)] border border-[var(--border-hairline)] text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {user ? (
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-emerald-500 dark:text-[#34D399]" />
+              ) : (
+                <Settings
+                  className="w-3.5 h-3.5 shrink-0"
+                  style={{ color: 'var(--accent-primary)' }}
+                />
+              )}
+              <span className="hidden sm:inline">
+                {user ? user.displayName?.split(' ')[0] || 'Settings' : 'Settings'}
+              </span>
+            </button>
+          </div>
+        </header>
+
+        {/* Main Workspace Container */}
+        <main className="flex-1 min-w-0 min-h-0 overflow-hidden">
+          {activeModule === 'home' && (
+            <HomeWorkspace
+              userName={user?.displayName}
+              activeMolecule={activeMolecule}
+              activeTheme={activeTheme}
+              onSelectTheme={setThemeId}
+              savedMolecules={savedMolecules}
+              savedScans={savedScans}
+              quizStats={quizStats}
+              masteredTopicIds={masteredTopicIds}
+              masteredFlashcardIds={masteredFlashcardIds}
+              onNavigate={setActiveModule}
+              onOpenInLab={handleOpenInLab}
+              onQuickPubChemSearch={(q) => {
+                setPendingPubChemQuery(q);
+                jumpToOrganicTab('isomers');
+              }}
+              onJumpToOrganicTab={jumpToOrganicTab}
+              onJumpToPhysicalTab={jumpToPhysicalTab}
+              onJumpToQuizTab={(tab) => jumpToQuizTab(tab)}
+              onJumpToLabTab={jumpToLabTab}
+              onLaunchArDesk={(mol) => {
+                handleChangeMolecule(mol, true);
+                setRequestedLabTab('builder');
+                setRequestedArOpen(true);
+                setActiveModule('lab');
+              }}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+            />
+          )}
+
+          {activeModule === 'organic' && (
+            <OrganicHubWorkspace
+              initialTab={requestedOrganicTab}
+              onConsumeInitialTab={() => setRequestedOrganicTab(null)}
+              masteredTopicIds={masteredTopicIds}
+              onToggleMasteredTopic={toggleMasteredTopic}
+              masteredFlashcardIds={masteredFlashcardIds}
+              onToggleFlashcardMastered={toggleMasteredFlashcard}
+              savedMolecules={savedMolecules}
+              savedScans={savedScans}
+              onOpenInLab={handleOpenInLab}
+              onSaveMolecule={handleSaveMolecule}
+              onDeleteMolecule={handleDeleteMolecule}
+              onDeleteScan={handleDeleteScan}
+              lastExportedAt={lastExportedAt}
+              initialPubChemQuery={pendingPubChemQuery}
+              onConsumeInitialQuery={() => setPendingPubChemQuery(null)}
+              onNavigate={setActiveModule}
+              onJumpToOrganicQuiz={(chapterId) => jumpToQuizTab('organic', chapterId)}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+            />
+          )}
+
+          {activeModule === 'inorganic' && (
+            <InorganicWorkspace
+              initialSubTab={requestedInorganicTab}
+              onConsumeInitialSubTab={() => setRequestedInorganicTab(null)}
+              onOpenSettings={() => setSettingsOpen(true)}
+            />
+          )}
+
+          {activeModule === 'physical' && (
+            <PhysicalWorkspace
+              initialSubTab={requestedPhysicalTab}
+              onConsumeInitialSubTab={() => setRequestedPhysicalTab(null)}
+              onNavigate={setActiveModule}
+              onJumpToPhysicalQuiz={() => jumpToQuizTab('physical')}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+            />
+          )}
+
+          {activeModule === 'quiz' && (
+            <QuizHubWorkspace
+              initialTab={requestedQuizTab}
+              initialChapterId={requestedQuizChapterId}
+              onConsumeInitialTarget={() => {
+                setRequestedQuizTab(null);
+                setRequestedQuizChapterId(null);
+              }}
+              quizStats={quizStats}
+              onUpdateQuizStats={handleUpdateQuizStats}
+              onNavigate={setActiveModule}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+            />
+          )}
+
+          {activeModule === 'lab' && (
+            <LabHubWorkspace
+              initialTab={requestedLabTab}
+              onConsumeInitialTab={() => setRequestedLabTab(null)}
+              molecule={activeMolecule}
+              onChangeMolecule={handleChangeMolecule}
+              onUndo={() => setHistoryIdx((i) => Math.max(0, i - 1))}
+              onRedo={() => setHistoryIdx((i) => Math.min(history.length - 1, i + 1))}
+              canUndo={historyIdx > 0}
+              canRedo={historyIdx < history.length - 1}
+              onSaveMolecule={handleSaveMolecule}
+              onSaveScan={handleSaveScan}
+              onOpenInLab={handleOpenInLab}
+              initialArOpen={requestedArOpen}
+              onConsumeInitialAr={() => setRequestedArOpen(false)}
+              onNavigate={setActiveModule}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+            />
+          )}
+        </main>
+
+        {/* Spacious 5-Column Mobile Bottom Dock (< 768px only) */}
+        <nav
+          aria-label="Mobile navigation"
+          className="md:hidden shrink-0 w-full max-w-full min-h-[60px] px-1.5 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] bg-[var(--bg-surface)] border-t border-[var(--border-hairline)] grid grid-cols-5 items-center gap-1"
+        >
+          {NAV_ITEMS.map(({ id, shortLabel, icon: Icon }) => {
+            const active = activeModule === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                data-testid={`mobile-nav-${id}`}
+                aria-current={active ? 'page' : undefined}
+                onClick={() => setActiveModule(id)}
+                style={
+                  active
+                    ? {
+                        color: 'var(--accent-primary)',
+                        backgroundColor: 'var(--accent-soft)',
+                      }
+                    : undefined
+                }
+                className={`min-w-0 w-full min-h-[46px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl text-[11px] font-semibold transition-colors whitespace-nowrap overflow-hidden cursor-pointer ${
+                  active ? '' : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="leading-[1.2] truncate max-w-full">{shortLabel}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Account, Gemini API Key (BYOK), Local IndexedDB & Backup Modal */}
+        <SettingsAuthModal
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          user={user}
+          authLoading={authLoading}
+          authError={authError}
+          onGoogleSignIn={handleGoogleSignIn}
+          onSignOut={handleSignOut}
+          lastExportedAt={lastExportedAt}
+          onShareJsonBackup={handleShareJsonBackup}
+          onDownloadJsonBackup={handleDownloadJsonBackup}
+          onImportJsonFile={handleImportJsonFile}
+          localCounts={{
+            molecules: savedMolecules.length,
+            scans: savedScans.length,
+            quizAnswered: quizStats.totalAnswered,
+          }}
+        />
+
+        {/* Quick Keyboard Command Palette (Ctrl+K / Cmd+K) */}
+        <CommandPaletteModal
+          open={commandPaletteOpen}
+          onClose={() => setCommandPaletteOpen(false)}
+          onNavigate={setActiveModule}
+          onJumpToOrganicTab={jumpToOrganicTab}
+          onJumpToPhysicalTab={jumpToPhysicalTab}
+          onJumpToQuizTab={(tab) => jumpToQuizTab(tab)}
+          onJumpToLabTab={jumpToLabTab}
+          onOpenInLab={handleOpenInLab}
+          onSelectTheme={setThemeId}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
+      </div>
+    </AppErrorBoundary>
+  );
+}

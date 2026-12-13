@@ -11,6 +11,7 @@ import {
   type ArOrbitalMode,
 } from '../chemistry/arProjection';
 import { sampleBalloonOrbitalProfile } from '../chemistry/orbitalProfile';
+import type { CameraSyncPose, StereoCameraSyncBus } from '../chemistry/cameraSyncBus';
 import { triggerSensoryFeedback } from '../services/sensoryFeedback';
 
 export interface SelectedBondInfo {
@@ -38,13 +39,7 @@ export interface ArViewportConfig {
   onTapDesk?: (offsetX: number, offsetZ: number) => void;
 }
 
-export interface SyncedCameraPose {
-  position: [number, number, number];
-  target: [number, number, number];
-  up: [number, number, number];
-  sourceId: string;
-  version: number;
-}
+export type SyncedCameraPose = CameraSyncPose;
 
 export interface GhostOverlayConfig {
   molecule: Molecule3D;
@@ -75,6 +70,7 @@ export interface MolecularViewport3DProps {
   };
   ghostOverlay?: GhostOverlayConfig | null;
   cameraSync?: SyncedCameraPose | null;
+  cameraSyncBus?: StereoCameraSyncBus | null;
   cameraSyncId?: string;
   mirrorCameraX?: boolean;
   onCameraChange?: (pose: Omit<SyncedCameraPose, 'version'>) => void;
@@ -289,6 +285,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
   mirrorOverlay,
   ghostOverlay = null,
   cameraSync = null,
+  cameraSyncBus = null,
   cameraSyncId = 'viewport',
   mirrorCameraX = false,
   onCameraChange,
@@ -332,9 +329,11 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     rulerAtomIds,
     mirrorOverlay,
     ghostOverlay,
+    cameraSyncBus,
     cameraSyncId,
     mirrorCameraX,
     arConfig,
+    compact,
   });
   propsRef.current = {
     molecule,
@@ -349,9 +348,11 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     rulerAtomIds,
     mirrorOverlay,
     ghostOverlay,
+    cameraSyncBus,
     cameraSyncId,
     mirrorCameraX,
     arConfig,
+    compact,
   };
 
   const engineRef = useRef<{
@@ -388,11 +389,16 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
       return;
     }
 
+    const isTouchDevice =
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(pointer: coarse)').matches;
+    const dprCap = propsRef.current.compact || isTouchDevice ? 1.5 : 2;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = initialAr ? 1.22 : 1.14;
     renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2),
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, dprCap),
     );
     renderer.shadowMap.enabled = false;
     renderer.setClearColor(initialAr ? 0x000000 : 0x050814, initialAr ? 0 : 1);
@@ -404,6 +410,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.outline = 'none';
+    renderer.domElement.style.touchAction = 'none';
     mount.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
@@ -623,12 +630,18 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = !isSoftwareGl;
-    controls.dampingFactor = 0.08;
+    controls.dampingFactor = 0.18;
     controls.enablePan = true;
+    controls.screenSpacePanning = true;
     controls.minDistance = 2.4;
     controls.maxDistance = 28;
-    controls.rotateSpeed = 0.85;
-    controls.zoomSpeed = 0.9;
+    controls.rotateSpeed = 1.0;
+    controls.zoomSpeed = 1.15;
+    controls.panSpeed = 1.0;
+    controls.touches = {
+      ONE: THREE.TOUCH.ROTATE,
+      TWO: THREE.TOUCH.DOLLY_PAN,
+    };
     controls.target.set(0, 0, 0);
 
     const moleculeGroup = new THREE.Group();
@@ -788,34 +801,56 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
         }
       }
 
-      overlay.innerHTML = '';
-      for (const lbl of labels) {
+      // Pool and reuse DOM nodes with GPU-composited translate3d transforms (zero innerHTML churn / layout reflow)
+      while (overlay.children.length > labels.length) {
+        overlay.removeChild(overlay.lastElementChild!);
+      }
+      while (overlay.children.length < labels.length) {
         const el = document.createElement('div');
         el.style.position = 'absolute';
-        el.style.left = `${Math.round(lbl.x)}px`;
-        el.style.top = `${Math.round(lbl.y)}px`;
-        el.style.transform = 'translate(-50%, -50%)';
+        el.style.left = '0';
+        el.style.top = '0';
         el.style.pointerEvents = 'none';
-
-        if (lbl.kind === 'HETERO') {
-          const tone = getBondLineBadgeTone(lbl.element ?? 'C');
-          el.className =
-            'px-1.5 py-0.5 rounded-md font-mono text-[11px] font-extrabold tracking-tight leading-none shadow-sm';
-          el.style.backgroundColor = 'rgba(5, 8, 20, 0.92)';
-          el.style.color = tone.text;
-          el.style.border = `1px solid ${tone.border}`;
-        } else if (lbl.kind === 'R') {
-          el.className =
-            'px-1.5 py-0.5 rounded-md bg-[#050814]/92 border border-[#34D399] text-[#34D399] font-mono text-[10px] font-bold leading-none';
-        } else if (lbl.kind === 'S') {
-          el.className =
-            'px-1.5 py-0.5 rounded-md bg-[#050814]/92 border border-[#FBBF24] text-[#FBBF24] font-mono text-[10px] font-bold leading-none';
-        } else {
-          el.className =
-            'w-4.5 h-4.5 rounded-full bg-[#0F172A]/95 border border-[#38BDF8] text-[#F8FAFC] font-mono text-[9.5px] font-bold flex items-center justify-center leading-none';
-        }
-        el.textContent = lbl.text;
+        el.style.willChange = 'transform';
         overlay.appendChild(el);
+      }
+
+      for (let i = 0; i < labels.length; i++) {
+        const lbl = labels[i];
+        const el = overlay.children[i] as HTMLDivElement;
+        el.style.transform = `translate3d(${lbl.x.toFixed(1)}px, ${lbl.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+
+        if (el.dataset.text !== lbl.text) {
+          el.dataset.text = lbl.text;
+          el.textContent = lbl.text;
+        }
+
+        const styleKey = `${lbl.kind}:${lbl.element ?? ''}`;
+        if (el.dataset.styleKey !== styleKey) {
+          el.dataset.styleKey = styleKey;
+          if (lbl.kind === 'HETERO') {
+            const tone = getBondLineBadgeTone(lbl.element ?? 'C');
+            el.className =
+              'px-1.5 py-0.5 rounded-md font-mono text-[11px] font-extrabold tracking-tight leading-none shadow-sm';
+            el.style.backgroundColor = 'rgba(5, 8, 20, 0.92)';
+            el.style.color = tone.text;
+            el.style.border = `1px solid ${tone.border}`;
+          } else {
+            el.style.backgroundColor = '';
+            el.style.color = '';
+            el.style.border = '';
+            if (lbl.kind === 'R') {
+              el.className =
+                'px-1.5 py-0.5 rounded-md bg-[#050814]/92 border border-[#34D399] text-[#34D399] font-mono text-[10px] font-bold leading-none';
+            } else if (lbl.kind === 'S') {
+              el.className =
+                'px-1.5 py-0.5 rounded-md bg-[#050814]/92 border border-[#FBBF24] text-[#FBBF24] font-mono text-[10px] font-bold leading-none';
+            } else {
+              el.className =
+                'w-4.5 h-4.5 rounded-full bg-[#0F172A]/95 border border-[#38BDF8] text-[#F8FAFC] font-mono text-[9.5px] font-bold flex items-center justify-center leading-none';
+            }
+          }
+        }
       }
     };
 
@@ -865,6 +900,15 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
         isUpdatingControls = false;
         if (controlsChanged && !isSoftwareGl) {
           needsMoreFrames = true;
+        }
+
+        // Keep sibling viewport locked in 1:1 sync during both active drag and damping coast
+        if (isActiveDriver && !isApplyingExternalCamera && !camAnimActive) {
+          if (controlsChanged || userDragging) {
+            emitCameraPose();
+          } else {
+            isActiveDriver = false;
+          }
         }
 
         renderer.render(scene, camera);
@@ -1872,46 +1916,74 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
 
     let isApplyingExternalCamera = false;
     let userDragging = false;
+    let isActiveDriver = false;
+
+    const emitCameraPose = () => {
+      const bus = propsRef.current.cameraSyncBus;
+      const cb = callbacksRef.current.onCameraChange;
+      if (!bus && !cb) return;
+      const signX = propsRef.current.mirrorCameraX ? -1 : 1;
+      const pose = {
+        position: [camera.position.x * signX, camera.position.y, camera.position.z] as [
+          number,
+          number,
+          number,
+        ],
+        target: [controls.target.x * signX, controls.target.y, controls.target.z] as [
+          number,
+          number,
+          number,
+        ],
+        up: [camera.up.x * signX, camera.up.y, camera.up.z] as [number, number, number],
+        sourceId: propsRef.current.cameraSyncId,
+      };
+      if (bus) bus.emit(pose);
+      if (cb) cb(pose);
+    };
 
     const applyExternalCamera = (pose: SyncedCameraPose) => {
       if (pose.sourceId === propsRef.current.cameraSyncId) return;
       camAnimActive = false;
+      isActiveDriver = false;
       isApplyingExternalCamera = true;
       const signX = propsRef.current.mirrorCameraX ? -1 : 1;
       camera.position.set(pose.position[0] * signX, pose.position[1], pose.position[2]);
       controls.target.set(pose.target[0] * signX, pose.target[1], pose.target[2]);
       camera.up.set(pose.up[0] * signX, pose.up[1], pose.up[2]).normalize();
+      // Temporarily snap OrbitControls without damping fightback so sibling stays locked 1:1
+      const prevDamp = controls.enableDamping;
+      controls.enableDamping = false;
       isUpdatingControls = true;
       controls.update();
       isUpdatingControls = false;
+      controls.enableDamping = prevDamp;
       isApplyingExternalCamera = false;
       requestRender();
     };
 
     controls.addEventListener('change', () => {
-      if (!isUpdatingControls) requestRender();
-      if (
-        !isUpdatingControls &&
-        !isApplyingExternalCamera &&
-        !camAnimActive &&
-        userDragging &&
-        callbacksRef.current.onCameraChange
-      ) {
-        const signX = propsRef.current.mirrorCameraX ? -1 : 1;
-        callbacksRef.current.onCameraChange({
-          position: [camera.position.x * signX, camera.position.y, camera.position.z],
-          target: [controls.target.x * signX, controls.target.y, controls.target.z],
-          up: [camera.up.x * signX, camera.up.y, camera.up.z],
-          sourceId: propsRef.current.cameraSyncId,
-        });
+      if (!isUpdatingControls) {
+        requestRender();
+        if (
+          !isApplyingExternalCamera &&
+          !camAnimActive &&
+          (userDragging || isActiveDriver) &&
+          !controls.enableDamping
+        ) {
+          emitCameraPose();
+        }
       }
     });
     controls.addEventListener('start', () => {
       camAnimActive = false;
       userDragging = true;
+      isActiveDriver = true;
     });
     controls.addEventListener('end', () => {
       userDragging = false;
+      if (!controls.enableDamping) {
+        isActiveDriver = false;
+      }
     });
 
     const raycaster = new THREE.Raycaster();
@@ -2013,8 +2085,6 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
       camera.fov = computeResponsiveFov(nextAspect);
       camera.updateProjectionMatrix();
       renderer.setSize(nw, nh);
-      renderer.render(scene, camera);
-      updateProjectedLabels();
       requestRender();
     });
     resizeObserver.observe(mount);
@@ -2127,6 +2197,14 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     engineRef.current?.applyExternalCamera(cameraSync);
   }, [cameraSync]);
 
+  // Zero-re-render imperative camera sync subscription
+  useEffect(() => {
+    if (!cameraSyncBus) return;
+    return cameraSyncBus.subscribe((pose) => {
+      engineRef.current?.applyExternalCamera(pose);
+    });
+  }, [cameraSyncBus]);
+
   useEffect(() => {
     engineRef.current?.animateToPlane(viewPlane);
   }, [
@@ -2189,7 +2267,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className={`relative w-full h-full overflow-hidden select-none ${
+      className={`relative w-full h-full overflow-hidden select-none touch-none ${
         arConfig?.enabled ? 'bg-transparent' : 'bg-[#050814]'
       } ${
         isDragOver ? 'ring-2 ring-inset ring-[#38BDF8]' : ''
@@ -2198,7 +2276,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
       {/* Dedicated isolated WebGL mount node */}
       <div
         ref={canvasMountRef}
-        className={`w-full h-full ${
+        className={`w-full h-full touch-none ${
           arConfig?.enabled && (!arConfig.placed || arConfig.repositionMode)
             ? 'cursor-crosshair'
             : 'cursor-grab active:cursor-grabbing'

@@ -23,6 +23,7 @@ import {
   type ChairRingConfig,
 } from '../chemistry/conformerEngine';
 import { triggerSensoryFeedback } from '../services/sensoryFeedback';
+import { CyclohexaneChair3DViewport } from './CyclohexaneChair3DViewport';
 
 interface Point2D {
   x: number;
@@ -30,129 +31,6 @@ interface Point2D {
 }
 
 const ALL_CHAIR_GROUP_IDS = Object.keys(CHAIR_GROUP_LIBRARY) as ChairGroupId[];
-
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
-function lerpPts(a: Point2D[], b: Point2D[], t: number): Point2D[] {
-  return a.map((pt, i) => ({
-    x: lerp(pt.x, b[i].x, t),
-    y: lerp(pt.y, b[i].y, t),
-  }));
-}
-
-/**
- * Canonical 2.5D perspective ring coordinates for C1..C6 (viewBox 0..340 x 0..240)
- */
-const RING_CHAIR_1: Point2D[] = [
-  { x: 252, y: 92 },  // C1 (right flap UP)
-  { x: 204, y: 150 }, // C2 (front-right DOWN)
-  { x: 118, y: 132 }, // C3 (front-left UP)
-  { x: 84, y: 162 },  // C4 (left flap DOWN)
-  { x: 132, y: 102 }, // C5 (back-left UP)
-  { x: 218, y: 118 }, // C6 (back-right DOWN)
-];
-
-const RING_HALF_CHAIR_1: Point2D[] = [
-  { x: 254, y: 98 },
-  { x: 206, y: 144 },
-  { x: 120, y: 132 },
-  { x: 82, y: 126 },
-  { x: 132, y: 106 },
-  { x: 218, y: 118 },
-];
-
-const RING_TWIST_BOAT_1: Point2D[] = [
-  { x: 252, y: 96 },
-  { x: 202, y: 148 },
-  { x: 124, y: 142 },
-  { x: 88, y: 104 },
-  { x: 136, y: 114 },
-  { x: 216, y: 124 },
-];
-
-const RING_BOAT: Point2D[] = [
-  { x: 250, y: 90 },
-  { x: 204, y: 148 },
-  { x: 128, y: 148 },
-  { x: 86, y: 90 },
-  { x: 134, y: 120 },
-  { x: 210, y: 120 },
-];
-
-const RING_TWIST_BOAT_2: Point2D[] = [
-  { x: 252, y: 104 },
-  { x: 204, y: 144 },
-  { x: 124, y: 148 },
-  { x: 86, y: 96 },
-  { x: 132, y: 118 },
-  { x: 214, y: 112 },
-];
-
-const RING_HALF_CHAIR_2: Point2D[] = [
-  { x: 254, y: 126 },
-  { x: 206, y: 134 },
-  { x: 120, y: 144 },
-  { x: 84, y: 98 },
-  { x: 132, y: 116 },
-  { x: 218, y: 106 },
-];
-
-const RING_CHAIR_2: Point2D[] = [
-  { x: 252, y: 160 },
-  { x: 204, y: 124 },
-  { x: 118, y: 148 },
-  { x: 84, y: 92 },
-  { x: 132, y: 116 },
-  { x: 218, y: 100 },
-];
-
-const KEYFRAMES: Array<{ p: number; pts: Point2D[] }> = [
-  { p: 0, pts: RING_CHAIR_1 },
-  { p: 16, pts: RING_HALF_CHAIR_1 },
-  { p: 33, pts: RING_TWIST_BOAT_1 },
-  { p: 50, pts: RING_BOAT },
-  { p: 67, pts: RING_TWIST_BOAT_2 },
-  { p: 84, pts: RING_HALF_CHAIR_2 },
-  { p: 100, pts: RING_CHAIR_2 },
-];
-
-const UP_BOND_CHAIR_1: Point2D[] = [
-  { x: 0, y: -42 },   // C1 UP = Axial
-  { x: 34, y: -14 },  // C2 UP = Equatorial
-  { x: 0, y: -42 },   // C3 UP = Axial
-  { x: -34, y: -14 }, // C4 UP = Equatorial
-  { x: 0, y: -42 },   // C5 UP = Axial
-  { x: 34, y: -14 },  // C6 UP = Equatorial
-];
-
-const UP_BOND_CHAIR_2: Point2D[] = [
-  { x: 36, y: -14 },  // C1 UP = Equatorial
-  { x: 0, y: -42 },   // C2 UP = Axial
-  { x: -34, y: -14 }, // C3 UP = Equatorial
-  { x: 0, y: -42 },   // C4 UP = Axial
-  { x: -34, y: -14 }, // C5 UP = Equatorial
-  { x: 0, y: -42 },   // C6 UP = Axial
-];
-
-const DOWN_BOND_CHAIR_1: Point2D[] = [
-  { x: 34, y: 14 },   // C1 DOWN = Equatorial
-  { x: 0, y: 42 },    // C2 DOWN = Axial
-  { x: -34, y: 14 },  // C3 DOWN = Equatorial
-  { x: 0, y: 42 },    // C4 DOWN = Axial
-  { x: -34, y: 14 },  // C5 DOWN = Equatorial
-  { x: 0, y: 42 },    // C6 DOWN = Axial
-];
-
-const DOWN_BOND_CHAIR_2: Point2D[] = [
-  { x: 0, y: 42 },    // C1 DOWN = Axial
-  { x: 34, y: 14 },   // C2 DOWN = Equatorial
-  { x: 0, y: 42 },    // C3 DOWN = Axial
-  { x: -34, y: 14 },  // C4 DOWN = Equatorial
-  { x: 0, y: 42 },    // C5 DOWN = Axial
-  { x: 34, y: 14 },   // C6 DOWN = Equatorial
-];
 
 const SNAP_STAGES = [
   { p: 0, label: 'Chair 1' },
@@ -176,19 +54,6 @@ const PLANAR_HEX_PTS: Point2D[] = [
 
 function cloneRing(ring: ChairRingConfig): ChairRingConfig {
   return ring.map((c) => ({ up: c.up, down: c.down })) as ChairRingConfig;
-}
-
-function sampleRingPoints(progress: number): Point2D[] {
-  for (let i = 0; i < KEYFRAMES.length - 1; i++) {
-    const k0 = KEYFRAMES[i];
-    const k1 = KEYFRAMES[i + 1];
-    if (progress >= k0.p && progress <= k1.p) {
-      const t = (progress - k0.p) / (k1.p - k0.p);
-      const ease = 0.5 * (1 - Math.cos(Math.PI * t));
-      return lerpPts(k0.pts, k1.pts, ease);
-    }
-  }
-  return RING_CHAIR_2;
 }
 
 export const CyclohexaneChairWidget: React.FC = () => {
@@ -268,8 +133,6 @@ export const CyclohexaneChairWidget: React.FC = () => {
     [progress, ring],
   );
 
-  const ringPts = useMemo(() => sampleRingPoints(progress), [progress]);
-  const frac = progress / 100;
   const inSecondHalf = progress >= 50;
 
   const maxEnergyAxis = useMemo(() => {
@@ -384,45 +247,19 @@ export const CyclohexaneChairWidget: React.FC = () => {
     triggerSensoryFeedback('atomSelect', { element: 'H' });
   };
 
-  // Compute live bond endpoints & roles for all 6 carbons
-  const bondDescriptors = useMemo(() => {
-    return ringPts.map((c, idx) => {
-      const upVec = {
-        x: lerp(UP_BOND_CHAIR_1[idx].x, UP_BOND_CHAIR_2[idx].x, frac),
-        y: lerp(UP_BOND_CHAIR_1[idx].y, UP_BOND_CHAIR_2[idx].y, frac),
-      };
-      const dnVec = {
-        x: lerp(DOWN_BOND_CHAIR_1[idx].x, DOWN_BOND_CHAIR_2[idx].x, frac),
-        y: lerp(DOWN_BOND_CHAIR_1[idx].y, DOWN_BOND_CHAIR_2[idx].y, frac),
-      };
-
-      const upIsAxialInChair1 = idx % 2 === 0;
-      const upRole: 'axial' | 'equatorial' = inSecondHalf
-        ? upIsAxialInChair1
-          ? 'equatorial'
-          : 'axial'
-        : upIsAxialInChair1
-          ? 'axial'
-          : 'equatorial';
-      const downRole: 'axial' | 'equatorial' = upRole === 'axial' ? 'equatorial' : 'axial';
-
-      return {
-        idx,
-        c,
-        upEnd: { x: c.x + upVec.x, y: c.y + upVec.y },
-        dnEnd: { x: c.x + dnVec.x, y: c.y + dnVec.y },
-        upRole,
-        downRole,
-        upGroup: ring[idx].up,
-        dnGroup: ring[idx].down,
-      };
-    });
-  }, [ringPts, frac, inSecondHalf, ring]);
-
-  const selectedDesc = bondDescriptors[selectedCarbonIdx];
-  const isNearBoat = progress >= 40 && progress <= 60;
-  const isNearChair1 = progress <= 22;
-  const isNearChair2 = progress >= 78;
+  // Compute live axial/equatorial roles for the currently inspected carbon
+  const selectedDesc = useMemo(() => {
+    const upIsAxialInChair1 = selectedCarbonIdx % 2 === 0;
+    const upRole: 'axial' | 'equatorial' = inSecondHalf
+      ? upIsAxialInChair1
+        ? 'equatorial'
+        : 'axial'
+      : upIsAxialInChair1
+        ? 'axial'
+        : 'equatorial';
+    const downRole: 'axial' | 'equatorial' = upRole === 'axial' ? 'equatorial' : 'axial';
+    return { upRole, downRole };
+  }, [selectedCarbonIdx, inSecondHalf]);
 
   // Determine C1 primary position label (preserves testid contract)
   const primaryLabel =
@@ -431,48 +268,6 @@ export const CyclohexaneChairWidget: React.FC = () => {
       : progress > 75
         ? 'Equatorial'
         : 'Transitioning';
-
-  // Find syn-1,3 diaxial OH pairs on upper/lower face for visual H-bond bridge
-  const hBondBridgeCoords = useMemo(() => {
-    if (!showDiaxialGuides) return null;
-    if (isNearChair1 && equilibrium.hasDiaxialHBondChair1) {
-      const upDonors = [0, 2, 4].filter((i) => CHAIR_GROUP_LIBRARY[ring[i].up].hBondDonor);
-      if (upDonors.length >= 2) {
-        return {
-          p1: bondDescriptors[upDonors[0]].upEnd,
-          p2: bondDescriptors[upDonors[1]].upEnd,
-          opacity: Math.max(0, 1 - progress / 22),
-        };
-      }
-      const dnDonors = [1, 3, 5].filter((i) => CHAIR_GROUP_LIBRARY[ring[i].down].hBondDonor);
-      if (dnDonors.length >= 2) {
-        return {
-          p1: bondDescriptors[dnDonors[0]].dnEnd,
-          p2: bondDescriptors[dnDonors[1]].dnEnd,
-          opacity: Math.max(0, 1 - progress / 22),
-        };
-      }
-    }
-    if (isNearChair2 && equilibrium.hasDiaxialHBondChair2) {
-      const upDonors = [1, 3, 5].filter((i) => CHAIR_GROUP_LIBRARY[ring[i].up].hBondDonor);
-      if (upDonors.length >= 2) {
-        return {
-          p1: bondDescriptors[upDonors[0]].upEnd,
-          p2: bondDescriptors[upDonors[1]].upEnd,
-          opacity: Math.max(0, (progress - 78) / 22),
-        };
-      }
-      const dnDonors = [0, 2, 4].filter((i) => CHAIR_GROUP_LIBRARY[ring[i].down].hBondDonor);
-      if (dnDonors.length >= 2) {
-        return {
-          p1: bondDescriptors[dnDonors[0]].dnEnd,
-          p2: bondDescriptors[dnDonors[1]].dnEnd,
-          opacity: Math.max(0, (progress - 78) / 22),
-        };
-      }
-    }
-    return null;
-  }, [showDiaxialGuides, isNearChair1, isNearChair2, equilibrium, ring, bondDescriptors, progress]);
 
   return (
     <div
@@ -517,7 +312,7 @@ export const CyclohexaneChairWidget: React.FC = () => {
               Cyclohexane Chair-Flip &amp; Ring-Substituent Lab
             </h2>
             <p className="text-xs text-[var(--text-secondary)] mt-0.5 max-w-3xl">
-              Click any carbon (C1–C6) on the chair or flat wedge-dash hexagon to place substituents UP or DOWN, track axial ↔ equatorial inversion, and test intramolecular H-bonding and A-value locks.
+              Drag to orbit or move the 3D cyclohexane model, pinch or scroll to zoom, switch camera angles (Top, Side, Newman), and click any carbon (C1–C6) to edit UP/DOWN substituents.
             </p>
           </div>
 
@@ -704,308 +499,19 @@ export const CyclohexaneChairWidget: React.FC = () => {
             </button>
           </div>
 
-          {/* Animated SVG Chair-Flip Stage (clickable carbon nodes!) */}
-          <div className="rounded-xl bg-[#090B16] border border-white/10 p-3 relative overflow-hidden">
-            <svg
-              viewBox="0 0 340 236"
-              className="w-full h-56 overflow-visible select-none"
-              role="img"
-              aria-label={`Animated cyclohexane ring in ${progressState.conformerName} conformation. Click any carbon 1 to 6 to edit substituents.`}
-            >
-              {/* Subtle reference plane */}
-              <ellipse
-                cx="168"
-                cy="126"
-                rx="116"
-                ry="32"
-                fill="none"
-                stroke="#7C5CFF"
-                strokeOpacity="0.16"
-                strokeDasharray="4 4"
-              />
-
-              {/* Intramolecular 1,3-Diaxial O-H···O Hydrogen Bond Bridge */}
-              {hBondBridgeCoords && (
-                <g opacity={hBondBridgeCoords.opacity}>
-                  <line
-                    x1={hBondBridgeCoords.p1.x}
-                    y1={hBondBridgeCoords.p1.y}
-                    x2={hBondBridgeCoords.p2.x}
-                    y2={hBondBridgeCoords.p2.y}
-                    stroke="#34D399"
-                    strokeWidth="2.4"
-                    strokeDasharray="4 3"
-                  />
-                  <text
-                    x={(hBondBridgeCoords.p1.x + hBondBridgeCoords.p2.x) / 2}
-                    y={Math.min(hBondBridgeCoords.p1.y, hBondBridgeCoords.p2.y) - 10}
-                    textAnchor="middle"
-                    fill="#34D399"
-                    className="text-[10px] font-mono-tabular font-bold"
-                  >
-                    1,3-Diaxial H-Bond (−13.0 kJ/mol)
-                  </text>
-                </g>
-              )}
-
-              {/* 1,3-Diaxial Steric Clash Lines when axial bulky group present without H-bond */}
-              {showDiaxialGuides &&
-                showAxial &&
-                isNearChair1 &&
-                !hBondBridgeCoords &&
-                ring[0].up !== 'H' && (
-                  <g opacity={Math.max(0, 1 - progress / 22)}>
-                    <line
-                      x1={bondDescriptors[0].upEnd.x}
-                      y1={bondDescriptors[0].upEnd.y}
-                      x2={bondDescriptors[2].upEnd.x}
-                      y2={bondDescriptors[2].upEnd.y}
-                      stroke="#FBBF24"
-                      strokeWidth="1.6"
-                      strokeDasharray="4 3"
-                    />
-                    <line
-                      x1={bondDescriptors[0].upEnd.x}
-                      y1={bondDescriptors[0].upEnd.y}
-                      x2={bondDescriptors[4].upEnd.x}
-                      y2={bondDescriptors[4].upEnd.y}
-                      stroke="#FBBF24"
-                      strokeWidth="1.6"
-                      strokeDasharray="4 3"
-                    />
-                    <text
-                      x="186"
-                      y="32"
-                      textAnchor="middle"
-                      fill="#FBBF24"
-                      className="text-[10px] font-mono-tabular font-bold"
-                    >
-                      1,3-Diaxial Clash (C1–C3–C5)
-                    </text>
-                  </g>
-                )}
-
-              {/* Flagpole Repulsion in Boat */}
-              {showDiaxialGuides && isNearBoat && (
-                <g opacity={Math.max(0, 1 - Math.abs(progress - 50) / 12)}>
-                  <path
-                    d={`M ${ringPts[3].x + 12} ${ringPts[3].y - 16} Q 168 34 ${ringPts[0].x - 12} ${ringPts[0].y - 16}`}
-                    fill="none"
-                    stroke="#FB7185"
-                    strokeWidth="2"
-                    strokeDasharray="4 3"
-                  />
-                  <text
-                    x="168"
-                    y="36"
-                    textAnchor="middle"
-                    fill="#FB7185"
-                    className="text-[10px] font-mono-tabular font-bold"
-                  >
-                    Flagpole H···H Repulsion
-                  </text>
-                </g>
-              )}
-
-              {/* Back ring bonds */}
-              {[
-                [3, 4],
-                [4, 5],
-                [5, 0],
-              ].map(([a, b]) => (
-                <line
-                  key={`back-${a}-${b}`}
-                  x1={ringPts[a].x}
-                  y1={ringPts[a].y}
-                  x2={ringPts[b].x}
-                  y2={ringPts[b].y}
-                  stroke="#64748B"
-                  strokeWidth="3.5"
-                  strokeLinecap="round"
-                />
-              ))}
-
-              {/* Axial & Equatorial Bonds + Multi-Substituent Badges */}
-              {bondDescriptors.map(
-                ({ idx, c, upEnd, dnEnd, upRole, downRole, upGroup, dnGroup }) => {
-                  const hasUpSub = upGroup !== 'H';
-                  const hasDnSub = dnGroup !== 'H';
-                  const showUp =
-                    hasUpSub || (upRole === 'axial' ? showAxial : showEquatorial);
-                  const showDn =
-                    hasDnSub || (downRole === 'axial' ? showAxial : showEquatorial);
-
-                  const upColor = upRole === 'axial' ? '#FB7185' : '#34D399';
-                  const dnColor = downRole === 'axial' ? '#FB7185' : '#34D399';
-
-                  return (
-                    <g key={`bonds-${idx}`}>
-                      {showUp && (
-                        <>
-                          <line
-                            x1={c.x}
-                            y1={c.y}
-                            x2={upEnd.x}
-                            y2={upEnd.y}
-                            stroke={hasUpSub ? '#A78BFA' : upColor}
-                            strokeWidth={hasUpSub ? 3.8 : 2}
-                            strokeLinecap="round"
-                          />
-                          {hasUpSub ? (
-                            <g>
-                              <circle
-                                cx={upEnd.x}
-                                cy={upEnd.y}
-                                r={upGroup === 'tBu' || upGroup === 'COOH' ? 14 : 11.5}
-                                fill={upColor}
-                                stroke="#FFFFFF"
-                                strokeWidth="1.8"
-                              />
-                              <text
-                                x={upEnd.x}
-                                y={upEnd.y}
-                                textAnchor="middle"
-                                dominantBaseline="central"
-                                fill="#090A14"
-                                className="text-[8.5px] font-mono-tabular font-extrabold"
-                              >
-                                {CHAIR_GROUP_LIBRARY[upGroup].formula}
-                              </text>
-                            </g>
-                          ) : (
-                            <text
-                              x={upEnd.x}
-                              y={upEnd.y - 6}
-                              textAnchor="middle"
-                              fill={upColor}
-                              className="text-[8.5px] font-mono-tabular font-bold"
-                            >
-                              {upRole === 'axial' ? 'a' : 'e'}
-                            </text>
-                          )}
-                        </>
-                      )}
-
-                      {showDn && (
-                        <>
-                          <line
-                            x1={c.x}
-                            y1={c.y}
-                            x2={dnEnd.x}
-                            y2={dnEnd.y}
-                            stroke={hasDnSub ? '#38BDF8' : dnColor}
-                            strokeWidth={hasDnSub ? 3.8 : 1.9}
-                            strokeOpacity={hasDnSub ? 1 : 0.8}
-                            strokeLinecap="round"
-                          />
-                          {hasDnSub ? (
-                            <g>
-                              <circle
-                                cx={dnEnd.x}
-                                cy={dnEnd.y}
-                                r={dnGroup === 'tBu' || dnGroup === 'COOH' ? 14 : 11.5}
-                                fill={dnColor}
-                                stroke="#FFFFFF"
-                                strokeWidth="1.8"
-                              />
-                              <text
-                                x={dnEnd.x}
-                                y={dnEnd.y}
-                                textAnchor="middle"
-                                dominantBaseline="central"
-                                fill="#090A14"
-                                className="text-[8.5px] font-mono-tabular font-extrabold"
-                              >
-                                {CHAIR_GROUP_LIBRARY[dnGroup].formula}
-                              </text>
-                            </g>
-                          ) : (
-                            <text
-                              x={dnEnd.x}
-                              y={dnEnd.y + 10}
-                              textAnchor="middle"
-                              fill={dnColor}
-                              opacity="0.82"
-                              className="text-[8.5px] font-mono-tabular font-bold"
-                            >
-                              {downRole === 'axial' ? 'a' : 'e'}
-                            </text>
-                          )}
-                        </>
-                      )}
-                    </g>
-                  );
-                },
-              )}
-
-              {/* Front bold ring bonds */}
-              {[
-                [0, 1],
-                [1, 2],
-                [2, 3],
-              ].map(([a, b]) => (
-                <line
-                  key={`front-${a}-${b}`}
-                  x1={ringPts[a].x}
-                  y1={ringPts[a].y}
-                  x2={ringPts[b].x}
-                  y2={ringPts[b].y}
-                  stroke="#E2E8F0"
-                  strokeWidth="4.8"
-                  strokeLinecap="round"
-                />
-              ))}
-
-              {/* Clickable Carbon Nodes (C1..C6) */}
-              {ringPts.map((pt, idx) => {
-                const isSelected = idx === selectedCarbonIdx;
-                const hasSub = ring[idx].up !== 'H' || ring[idx].down !== 'H';
-                return (
-                  <g
-                    key={`c-${idx}`}
-                    onClick={() => {
-                      setSelectedCarbonIdx(idx);
-                      triggerSensoryFeedback('atomSelect', { element: 'C' });
-                    }}
-                    className="cursor-pointer"
-                  >
-                    <circle
-                      cx={pt.x}
-                      cy={pt.y}
-                      r={isSelected ? 10 : hasSub ? 8 : 6.5}
-                      fill={isSelected ? '#7C5CFF' : hasSub ? '#334155' : '#1E293B'}
-                      stroke={isSelected ? '#FFFFFF' : '#94A3B8'}
-                      strokeWidth={isSelected ? 2.4 : 1.6}
-                    />
-                    {showCarbonNumbers && (
-                      <text
-                        x={pt.x}
-                        y={pt.y + 0.5}
-                        textAnchor="middle"
-                        dominantBaseline="central"
-                        fill="#FFFFFF"
-                        className="text-[8.5px] font-mono-tabular font-bold pointer-events-none"
-                      >
-                        {idx + 1}
-                      </text>
-                    )}
-                  </g>
-                );
-              })}
-            </svg>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10 text-[11px] font-mono-tabular text-[#CBD5E1]">
-              <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#FB7185] inline-block" />
-                Axial (a)
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#34D399] inline-block" />
-                Equatorial (e)
-              </span>
-              <span className="text-[#A78BFA]">UP stays UP on flip</span>
-            </div>
-          </div>
+          {/* Interactive 3D WebGL Chair-Flip Stage (orbit, move/pan, pinch-zoom, multi-angle, clickable C1-C6) */}
+          <CyclohexaneChair3DViewport
+            ring={ring}
+            progress={progress}
+            selectedCarbonIdx={selectedCarbonIdx}
+            onSelectCarbon={setSelectedCarbonIdx}
+            showAxial={showAxial}
+            showEquatorial={showEquatorial}
+            showDiaxialGuides={showDiaxialGuides}
+            showCarbonNumbers={showCarbonNumbers}
+            equilibrium={equilibrium}
+            conformerName={progressState.conformerName}
+          />
 
           {/* Stage Stepper + Reaction Coordinate Scrubber */}
           <div className="space-y-2.5">

@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   ArrowUpRight,
@@ -23,10 +23,10 @@ import {
   type StereoComparisonPreset,
   type StereoisomerRelationKind,
 } from '../chemistry/stereoComparison3D';
+import { createStereoCameraSyncBus } from '../chemistry/cameraSyncBus';
 import {
   MolecularViewport3D,
   type MolecularRenderStyle,
-  type SyncedCameraPose,
 } from './MolecularViewport3D';
 import { triggerSensoryFeedback } from '../services/sensoryFeedback';
 
@@ -105,21 +105,8 @@ export const StereoCompare3DWorkspace: React.FC<StereoCompare3DWorkspaceProps> =
   const [overlaySeparation, setOverlaySeparation] = useState(0.72);
   const [showOverlayMirrorPlane, setShowOverlayMirrorPlane] = useState(true);
 
-  // Synchronized 3D camera pose across Left & Right viewports
-  const [cameraPose, setCameraPose] = useState<SyncedCameraPose | null>(null);
-  const poseVersionRef = useRef(0);
-
-  const handleViewportCameraChange = useCallback(
-    (pose: Omit<SyncedCameraPose, 'version'>) => {
-      if (cameraSyncMode === 'independent') return;
-      poseVersionRef.current += 1;
-      setCameraPose({
-        ...pose,
-        version: poseVersionRef.current,
-      });
-    },
-    [cameraSyncMode],
-  );
+  // Zero-re-render imperative camera sync bus across Left & Right viewports
+  const cameraSyncBus = useMemo(() => createStereoCameraSyncBus(), []);
 
   // Combined selectable molecule catalog (curated stereoisomers + active 3D Lab + saved + custom mirror/inverted variants)
   const selectableMolecules = useMemo(() => {
@@ -550,10 +537,9 @@ export const StereoCompare3DWorkspace: React.FC<StereoCompare3DWorkspaceProps> =
                 showOrbitals={showOrbitals}
                 orbitalMode={showOrbitals ? 'pi' : 'off'}
                 showHydrogens={showHydrogens}
-                cameraSync={cameraSyncMode === 'independent' ? null : cameraPose}
+                cameraSyncBus={cameraSyncMode === 'independent' ? null : cameraSyncBus}
                 cameraSyncId="left"
                 mirrorCameraX={false}
-                onCameraChange={handleViewportCameraChange}
                 compact
                 testId="compare-viewport-left"
               />
@@ -629,10 +615,9 @@ export const StereoCompare3DWorkspace: React.FC<StereoCompare3DWorkspaceProps> =
                 showOrbitals={showOrbitals}
                 orbitalMode={showOrbitals ? 'pi' : 'off'}
                 showHydrogens={showHydrogens}
-                cameraSync={cameraSyncMode === 'independent' ? null : cameraPose}
+                cameraSyncBus={cameraSyncMode === 'independent' ? null : cameraSyncBus}
                 cameraSyncId="right"
                 mirrorCameraX={cameraSyncMode === 'mirror'}
-                onCameraChange={handleViewportCameraChange}
                 compact
                 testId="compare-viewport-right"
               />

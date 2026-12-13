@@ -185,13 +185,20 @@ export const MoViewport3D: React.FC<MoViewport3DProps> = ({
       return;
     }
 
+    const isTouchDevice =
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(pointer: coarse)').matches;
     const initW = Math.max(280, container.clientWidth || 640);
     const initH = Math.max(240, container.clientHeight || 420);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isTouchDevice ? 1.5 : 2),
+    );
     renderer.setSize(initW, initH, false);
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
+    renderer.domElement.style.touchAction = 'none';
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
@@ -283,11 +290,19 @@ export const MoViewport3D: React.FC<MoViewport3DProps> = ({
     const plusTex = createPhaseSpriteTexture(1);
     const minusTex = createPhaseSpriteTexture(-1);
 
-    // OrbitControls with damping (re-entrancy guarded!)
+    // OrbitControls with snappy damping & full touch/pan support
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
-    controls.enablePan = false;
+    controls.enableDamping = !isSoftwareGl;
+    controls.dampingFactor = 0.18;
+    controls.enablePan = true;
+    controls.screenSpacePanning = true;
+    controls.rotateSpeed = 1.0;
+    controls.zoomSpeed = 1.15;
+    controls.panSpeed = 1.0;
+    controls.touches = {
+      ONE: THREE.TOUCH.ROTATE,
+      TWO: THREE.TOUCH.DOLLY_PAN,
+    };
     controls.minDistance = 2.4;
     controls.maxDistance = 12;
     controls.target.set(0, 0, 0);
@@ -899,10 +914,10 @@ export const MoViewport3D: React.FC<MoViewport3DProps> = ({
       data-level={level.id}
       data-phase-inverted={invertPhase ? 'true' : 'false'}
       data-dual-pi={showDualPi ? 'true' : 'false'}
-      className="relative w-full h-[390px] sm:h-[430px] rounded-2xl overflow-hidden bg-[#070B14] border border-[#283757]"
+      className="relative w-full h-[390px] sm:h-[430px] rounded-2xl overflow-hidden select-none touch-none bg-[#070B14] border border-[#283757]"
     >
       {/* Isolated WebGL canvas mount */}
-      <div ref={canvasMountRef} className="absolute inset-0 w-full h-full" />
+      <div ref={canvasMountRef} className="absolute inset-0 w-full h-full touch-none" />
 
       {webglError && (
         <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-[#070B14] text-[#F1F5F9]">

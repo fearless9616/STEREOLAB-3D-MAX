@@ -75,7 +75,7 @@ export const JEE_PHYSICAL_FORMULAS: PhysicalFormulaCard[] = [
     chapter: 'Thermodynamics',
     classLevel: 'Class 11',
     title: 'Reversible Isothermal vs Adiabatic Work & Kirchhoff’s Law',
-    equation: 'W_rev,iso = −nRT ln(V₂/V₁)   |   W_adi = n C_v (T₂ − T₁)   |   ΔH = ΔU + Δn_g RT',
+    equation: 'W_rev, iso = −nRT ln(V₂/V₁)   |   W_adi = n C_v (T₂ − T₁)   |   ΔH = ΔU + Δn_g RT',
     variables: 'T V^(γ−1) = const for reversible adiabatic ONLY; for irreversible adiabatic, use ΔU = W = −P_ext(V₂ − V₁)',
     jeeTrap: 'Never use T₁V₁^(γ−1) = T₂V₂^(γ−1) for an IRREVERSIBLE adiabatic expansion — JEE Advanced’s #1 thermo trap!',
   },

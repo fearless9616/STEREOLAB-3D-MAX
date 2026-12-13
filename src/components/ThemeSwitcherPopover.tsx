@@ -52,9 +52,9 @@ export const ThemeSwitcherPopover: React.FC<ThemeSwitcherPopoverProps> = ({
         aria-haspopup="listbox"
         aria-label={`Studio Theme: ${activeTheme.name}`}
         title="Explore Studio Themes & Palettes"
-        className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-lg bg-transparent hover:bg-[var(--bg-surface-muted)]/70 hover:border-[var(--border-strong)] border border-[var(--border-hairline)] flex items-center gap-2 text-xs font-medium text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        className="studio-tab-btn h-8 w-8 sm:h-9 sm:w-auto sm:px-3 rounded-lg bg-transparent hover:bg-[var(--bg-surface-muted)]/70 hover:border-[var(--border-strong)] border border-[var(--border-hairline)] flex items-center justify-center gap-2 text-xs font-medium text-[var(--text-primary)] whitespace-nowrap shrink-0 cursor-pointer"
       >
-        <span className="flex items-center -space-x-1" aria-hidden="true">
+        <span className="hidden sm:flex items-center -space-x-1" aria-hidden="true">
           <span
             className="w-2.5 h-2.5 rounded-full ring-1 ring-black/20"
             style={{ backgroundColor: activeTheme.swatches[2] }}
@@ -65,7 +65,7 @@ export const ThemeSwitcherPopover: React.FC<ThemeSwitcherPopoverProps> = ({
           />
         </span>
         <span className="hidden sm:inline">{activeTheme.shortName}</span>
-        <Palette className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+        <Palette className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[var(--accent-secondary)] sm:text-[var(--text-muted)] shrink-0" />
       </button>
 
       {open && (
@@ -73,7 +73,7 @@ export const ThemeSwitcherPopover: React.FC<ThemeSwitcherPopoverProps> = ({
           role="listbox"
           aria-label="Choose a StereoLab 3D studio theme"
           data-testid="theme-switcher-menu"
-          className="fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-[332px] max-w-[calc(100vw-24px)] rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-2xl p-3 z-50 space-y-2.5"
+          className="popover-enter fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-[332px] max-w-[calc(100vw-24px)] rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-2xl p-3 z-50 space-y-2.5"
         >
           <div className="flex items-center justify-between px-1">
             <div>

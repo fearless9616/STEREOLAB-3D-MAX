@@ -358,7 +358,7 @@ export const InorganicWorkspace: React.FC<InorganicWorkspaceProps> = ({
                       }
                     : undefined
                 }
-                className={`h-9 px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 border cursor-pointer ${
+                className={`studio-tab-btn h-9 px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 border cursor-pointer ${
                   active
                     ? 'shadow-xs'
                     : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-hairline)] hover:text-[var(--text-primary)]'
@@ -371,6 +371,7 @@ export const InorganicWorkspace: React.FC<InorganicWorkspaceProps> = ({
           })}
         </nav>
 
+        <div key={subTab} className="view-enter space-y-5">
         {/* TAB 1: Interactive 118-Element Periodic Table & Trend Curve Plotter */}
         {subTab === 'periodic' && <InorganicPeriodicLab />}
 
@@ -984,6 +985,7 @@ export const InorganicWorkspace: React.FC<InorganicWorkspaceProps> = ({
             )}
           </div>
         )}
+        </div>
 
         {onNavigate && onOpenSettings && onOpenCommandPalette && (
           <StudioFooter

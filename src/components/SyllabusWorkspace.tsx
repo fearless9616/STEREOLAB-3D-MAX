@@ -178,9 +178,12 @@ export const SyllabusWorkspace: React.FC<SyllabusWorkspaceProps> = ({
     totalTopics > 0 ? Math.round((masteredSet.size / totalTopics) * 100) : 0;
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-hidden">
-      {/* Header Bar */}
-      <div className="shrink-0 bg-[var(--bg-surface)] border-b border-[var(--border-hairline)] px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+    <div className="min-h-full bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      {/* Header Bar (scrolls naturally out of view as user reads down) */}
+      <div
+        data-testid="syllabus-header-bar"
+        className="bg-[var(--bg-surface)] border-b border-[var(--border-hairline)] px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3"
+      >
         <div className="space-y-0.5">
           <h1 className="font-display text-lg sm:text-xl font-bold text-[var(--text-primary)]">
             JEE Advanced Organic Syllabus & Mechanisms
@@ -261,7 +264,7 @@ export const SyllabusWorkspace: React.FC<SyllabusWorkspaceProps> = ({
 
       {/* Organic Chapterwise & Selected-Chapters JEE Quiz Studio OR Syllabus Split View */}
       {viewMode === 'quiz' ? (
-        <div className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-5">
+        <div key="syllabus-quiz" className="view-enter px-4 sm:px-6 lg:px-8 py-5">
           <div className="max-w-7xl mx-auto">
             <JeeChapterQuizStudio
               subject="organic"
@@ -276,9 +279,9 @@ export const SyllabusWorkspace: React.FC<SyllabusWorkspaceProps> = ({
           </div>
         </div>
       ) : (
-      <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-y-auto lg:overflow-hidden">
-        {/* Left Sidebar: Search & 14 Chapters */}
-        <aside className="w-full lg:w-[360px] xl:w-[400px] shrink-0 lg:overflow-y-auto p-4 space-y-3 border-b lg:border-b-0 lg:border-r border-[var(--border-hairline)] bg-[var(--bg-surface)]/50">
+      <div key="syllabus-content" className="view-enter flex flex-col lg:flex-row lg:items-start">
+        {/* Left Sidebar: Search & 14 Chapters (sticky on desktop, natural flow on mobile) */}
+        <aside className="w-full lg:w-[360px] xl:w-[400px] shrink-0 lg:sticky lg:top-0 lg:max-h-[calc(100dvh-60px)] lg:overflow-y-auto p-4 space-y-3 border-b lg:border-b-0 lg:border-r border-[var(--border-hairline)] bg-[var(--bg-surface)]/50">
           <div className="relative">
             <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2" />
             <label htmlFor="syllabus-search" className="sr-only">
@@ -294,7 +297,7 @@ export const SyllabusWorkspace: React.FC<SyllabusWorkspaceProps> = ({
             />
           </div>
 
-          <div className="space-y-2.5">
+          <div className="flex lg:flex-col gap-2.5 overflow-x-auto lg:overflow-x-visible pb-1 lg:pb-0 snap-x lg:snap-none">
             {filteredChapters.map((ch) => {
               const active = ch.id === activeChapter.id;
               const doneCount = ch.topics.filter((t) => masteredSet.has(t.id)).length;
@@ -304,7 +307,7 @@ export const SyllabusWorkspace: React.FC<SyllabusWorkspaceProps> = ({
                   key={ch.id}
                   type="button"
                   onClick={() => handleSelectChapter(ch)}
-                  className={`w-full text-left p-3.5 rounded-[20px] border transition-all space-y-2 ${
+                  className={`studio-card-hover min-w-[240px] max-w-[260px] shrink-0 snap-start lg:min-w-0 lg:max-w-none lg:w-full text-left p-3.5 rounded-[20px] border space-y-2 cursor-pointer ${
                     active
                       ? `${ACCENT_CARD_BG[ch.accentTone]} shadow-sm`
                       : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] hover:border-[#7C5CFF]/40'
@@ -339,7 +342,7 @@ export const SyllabusWorkspace: React.FC<SyllabusWorkspaceProps> = ({
         </aside>
 
         {/* Right Panel: Chapter Topics & Deep Mechanism Reasoner */}
-        <div className="flex-1 lg:overflow-y-auto p-4 sm:p-6 space-y-5">
+        <div key={activeChapter.id} className="view-enter flex-1 min-w-0 p-4 sm:p-6 space-y-5">
           {/* Chapter Banner */}
           <div className="ios-card p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">

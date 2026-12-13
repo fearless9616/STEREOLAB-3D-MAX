@@ -187,9 +187,15 @@ export const QuizHubWorkspace: React.FC<QuizHubWorkspaceProps> = ({
   ];
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-hidden">
-      {/* Header & Unified Branch Quiz Bar */}
-      <div className="shrink-0 bg-[var(--bg-surface)] border-b border-[var(--border-hairline)] px-4 sm:px-6 py-3.5 space-y-3">
+    <div
+      data-testid="quiz-workspace-scroll"
+      className="h-full min-h-0 overflow-y-auto bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+    >
+      {/* Header & Unified Branch Quiz Bar (scrolls smoothly out of view as user scrolls down) */}
+      <div
+        data-testid="quiz-header-bar"
+        className="bg-[var(--bg-surface)] border-b border-[var(--border-hairline)] px-4 sm:px-6 py-3.5 space-y-3"
+      >
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-0.5 min-w-0">
             <h1 className="font-display text-lg sm:text-xl font-bold text-[var(--text-primary)] tracking-tight flex items-center gap-2">
@@ -235,7 +241,7 @@ export const QuizHubWorkspace: React.FC<QuizHubWorkspaceProps> = ({
                       }
                     : undefined
                 }
-                className={`h-9 px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`studio-tab-btn h-9 px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? 'shadow-xs'
                     : 'bg-[var(--bg-surface-muted)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -252,8 +258,8 @@ export const QuizHubWorkspace: React.FC<QuizHubWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Main Scrollable Quiz Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5">
+      {/* Main Quiz Body with Smooth View Transition */}
+      <div key={activeTab} className="view-enter px-4 sm:px-6 py-5">
         <div className="max-w-7xl mx-auto space-y-6">
           {activeTab === 'organic' && (
             <JeeChapterQuizStudio

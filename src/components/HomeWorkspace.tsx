@@ -536,7 +536,7 @@ export const HomeWorkspace: React.FC<HomeWorkspaceProps> = ({
           {/* Row 1: Featured Organic Editorial Spread (7 cols) + JEE Quiz Arena Index (5 cols) */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
             {/* Featured Spread: Organic & Stereochemistry */}
-            <article className="lg:col-span-7 ios-card overflow-hidden grid grid-cols-1 sm:grid-cols-12">
+            <article className="lg:col-span-7 ios-card studio-card-hover overflow-hidden grid grid-cols-1 sm:grid-cols-12 group/card">
               <div className="sm:col-span-5 relative min-h-[210px] sm:min-h-full overflow-hidden bg-slate-950">
                 <img
                   src={organicStudioImg}
@@ -544,7 +544,7 @@ export const HomeWorkspace: React.FC<HomeWorkspaceProps> = ({
                   loading="eager"
                   decoding="async"
                   referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover/card:scale-[1.04]"
                 />
               </div>
 
@@ -573,10 +573,10 @@ export const HomeWorkspace: React.FC<HomeWorkspaceProps> = ({
                     className="w-full py-2.5 flex items-center justify-between gap-3 text-left group cursor-pointer"
                   >
                     <span className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors">
-                      <Compass className="w-3.5 h-3.5 text-[var(--accent-secondary)] shrink-0" />
+                      <Compass className="w-3.5 h-3.5 text-[var(--accent-secondary)] shrink-0 transition-transform duration-200 group-hover:scale-110" />
                       <span>R/S &amp; D/L Comparator + Polarimeter</span>
                     </span>
-                    <ArrowUpRight className="w-3.5 h-3.5 text-[var(--text-muted)] group-hover:text-[var(--text-primary)] shrink-0" />
+                    <ArrowUpRight className="w-3.5 h-3.5 text-[var(--text-muted)] group-hover:text-[var(--text-primary)] transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 shrink-0" />
                   </button>
 
                   <button
@@ -585,10 +585,10 @@ export const HomeWorkspace: React.FC<HomeWorkspaceProps> = ({
                     className="w-full py-2.5 flex items-center justify-between gap-3 text-left group cursor-pointer"
                   >
                     <span className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors">
-                      <Sparkles className="w-3.5 h-3.5 text-[var(--accent-secondary)] shrink-0" />
+                      <Sparkles className="w-3.5 h-3.5 text-[var(--accent-secondary)] shrink-0 transition-transform duration-200 group-hover:scale-110" />
                       <span>{JEE_NAME_REACTION_FLASHCARDS.length} Name-Reaction Stereo Flashcards</span>
                     </span>
-                    <ArrowUpRight className="w-3.5 h-3.5 text-[var(--text-muted)] group-hover:text-[var(--text-primary)] shrink-0" />
+                    <ArrowUpRight className="w-3.5 h-3.5 text-[var(--text-muted)] group-hover:text-[var(--text-primary)] transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 shrink-0" />
                   </button>
 
                   <button
@@ -598,31 +598,31 @@ export const HomeWorkspace: React.FC<HomeWorkspaceProps> = ({
                     className="w-full py-2.5 flex items-center justify-between gap-3 text-left group cursor-pointer"
                   >
                     <span className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors">
-                      <FlaskConical className="w-3.5 h-3.5 text-[var(--accent-secondary)] shrink-0" />
+                      <FlaskConical className="w-3.5 h-3.5 text-[var(--accent-secondary)] shrink-0 transition-transform duration-200 group-hover:scale-110" />
                       <span>Wet-Lab Distinguishing Matrix</span>
                     </span>
-                    <ArrowUpRight className="w-3.5 h-3.5 text-[var(--text-muted)] group-hover:text-[var(--text-primary)] shrink-0" />
+                    <ArrowUpRight className="w-3.5 h-3.5 text-[var(--text-muted)] group-hover:text-[var(--text-primary)] transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 shrink-0" />
                   </button>
 
                   <button
                     type="button"
                     data-testid="home-section-organic"
                     onClick={() => onNavigate('organic')}
-                    className="w-full pt-3 flex items-center justify-between gap-2 text-left text-xs font-semibold transition-colors cursor-pointer"
+                    className="w-full pt-3 flex items-center justify-between gap-2 text-left text-xs font-semibold group transition-colors cursor-pointer"
                     style={{ color: 'var(--accent-primary)' }}
                   >
                     <span className="inline-flex items-center gap-1.5">
                       <GraduationCap className="w-3.5 h-3.5" />
                       <span>Enter Full Organic Studio (14 Chapters)</span>
                     </span>
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-1" />
                   </button>
                 </div>
               </div>
             </article>
 
             {/* Paired Card: JEE Exam & Drill Arena */}
-            <article className="lg:col-span-5 ios-card p-5 sm:p-6 flex flex-col justify-between gap-5">
+            <article className="lg:col-span-5 ios-card studio-card-hover p-5 sm:p-6 flex flex-col justify-between gap-5">
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-[var(--text-muted)]">
@@ -711,7 +711,7 @@ export const HomeWorkspace: React.FC<HomeWorkspaceProps> = ({
           {/* Row 2: Three Monograph Discipline Cards (Clean Photography, Uncluttered Typography) */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
             {/* Inorganic Studio */}
-            <article className="ios-card overflow-hidden flex flex-col">
+            <article className="ios-card studio-card-hover overflow-hidden flex flex-col">
               <button
                 type="button"
                 data-testid="home-section-inorganic"
@@ -725,7 +725,7 @@ export const HomeWorkspace: React.FC<HomeWorkspaceProps> = ({
                     loading="eager"
                     decoding="async"
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                    className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
                   />
                 </div>
                 <div className="p-5 flex-1 flex flex-col justify-between gap-3">
@@ -736,7 +736,7 @@ export const HomeWorkspace: React.FC<HomeWorkspaceProps> = ({
                     </div>
                     <h3 className="font-editorial text-xl font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors flex items-center justify-between gap-2">
                       <span>Inorganic Studio</span>
-                      <ArrowUpRight className="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--accent-primary)] shrink-0" />
+                      <ArrowUpRight className="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--accent-primary)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform shrink-0" />
                     </h3>
                     <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">
                       Periodic trends, VSEPR &amp; CFT crystal-field calculators, qualitative salt analysis, and NCERT exception decks.
@@ -765,7 +765,7 @@ export const HomeWorkspace: React.FC<HomeWorkspaceProps> = ({
             </article>
 
             {/* Physical Studio */}
-            <article className="ios-card overflow-hidden flex flex-col">
+            <article className="ios-card studio-card-hover overflow-hidden flex flex-col">
               <button
                 type="button"
                 data-testid="home-section-physical"
@@ -779,7 +779,7 @@ export const HomeWorkspace: React.FC<HomeWorkspaceProps> = ({
                     loading="eager"
                     decoding="async"
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                    className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
                   />
                 </div>
                 <div className="p-5 flex-1 flex flex-col justify-between gap-3">
@@ -790,7 +790,7 @@ export const HomeWorkspace: React.FC<HomeWorkspaceProps> = ({
                     </div>
                     <h3 className="font-editorial text-xl font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors flex items-center justify-between gap-2">
                       <span>Physical Studio</span>
-                      <ArrowUpRight className="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--accent-primary)] shrink-0" />
+                      <ArrowUpRight className="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--accent-primary)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform shrink-0" />
                     </h3>
                     <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">
                       Live kinetics plots, Bohr H-spectrum transitions, pH titrations, Nernst electrochemistry, and real-gas Z solvers.
@@ -820,7 +820,7 @@ export const HomeWorkspace: React.FC<HomeWorkspaceProps> = ({
             </article>
 
             {/* 3D Lab, Conformers & AR */}
-            <article className="ios-card overflow-hidden flex flex-col">
+            <article className="ios-card studio-card-hover overflow-hidden flex flex-col">
               <button
                 type="button"
                 data-testid="home-section-lab"
@@ -834,7 +834,7 @@ export const HomeWorkspace: React.FC<HomeWorkspaceProps> = ({
                     loading="eager"
                     decoding="async"
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                    className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
                   />
                 </div>
                 <div className="p-5 flex-1 flex flex-col justify-between gap-3">
@@ -847,7 +847,7 @@ export const HomeWorkspace: React.FC<HomeWorkspaceProps> = ({
                     </div>
                     <h3 className="font-editorial text-xl font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors flex items-center justify-between gap-2">
                       <span>3D Lab &amp; Conformers</span>
-                      <ArrowUpRight className="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--accent-primary)] shrink-0" />
+                      <ArrowUpRight className="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--accent-primary)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform shrink-0" />
                     </h3>
                     <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">
                       Interactive cyclohexane chair-flip, custom Newman projections, σ/π MO diagrams, AR desk projection, and AI sketch scanning.

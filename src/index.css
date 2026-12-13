@@ -102,15 +102,17 @@
   h1,
   h2 {
     font-family: var(--font-display);
-    letter-spacing: -0.022em;
-    line-height: 1.18;
+    letter-spacing: -0.012em;
+    word-spacing: 0.04em;
+    line-height: 1.2;
     text-wrap: balance;
   }
 
   h3,
   .font-display {
     font-family: var(--font-display);
-    letter-spacing: -0.016em;
+    letter-spacing: -0.006em;
+    word-spacing: 0.04em;
     text-wrap: balance;
   }
 
@@ -118,15 +120,16 @@
     font-family: var(--font-serif);
     font-optical-sizing: auto;
     font-variation-settings: "SOFT" 45, "WONK" 0;
-    letter-spacing: -0.028em;
+    letter-spacing: -0.02em;
+    word-spacing: 0.03em;
     text-wrap: balance;
   }
 
   .font-mono-tabular {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
-    letter-spacing: -0.025em;
-    word-spacing: -0.1em;
+    letter-spacing: -0.005em;
+    word-spacing: 0.02em;
   }
 }
 
@@ -145,6 +148,10 @@
   border: 1px solid var(--border-hairline);
   box-shadow: var(--card-shadow);
   border-radius: 14px;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms ease;
 }
 
 .ios-glass {
@@ -172,21 +179,121 @@
     linear-gradient(160deg, var(--stage-from) 0%, var(--stage-to) 100%);
 }
 
-/* Primary theme CTA button utility */
+/* Primary theme CTA button utility with tactile elevation micro-interaction */
 .studio-btn-primary {
   background-color: var(--accent-primary);
   color: var(--accent-contrast);
-  transition: background-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
-    transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.studio-btn-primary:hover {
+.studio-btn-primary:hover:not(:disabled) {
   background-color: var(--accent-primary-hover);
 }
 
-.studio-btn-primary:active {
-  transform: scale(0.985);
+.studio-btn-primary:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+/* Interactive hover micro-interactions (scoped to fine-pointer hover devices) */
+.studio-card-hover,
+.studio-tab-btn,
+.studio-chip-hover {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    background-color 180ms ease,
+    color 180ms ease,
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.studio-tab-btn:active:not(:disabled),
+.studio-chip-hover:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .studio-btn-primary:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 20px -10px var(--accent-primary), 0 2px 6px -2px rgba(0, 0, 0, 0.2);
+  }
+
+  .studio-card-hover:hover {
+    transform: translateY(-2px);
+    border-color: var(--border-strong);
+    box-shadow: 0 14px 30px -18px rgba(0, 0, 0, 0.45), 0 0 0 1px var(--accent-soft);
+  }
+
+  .studio-tab-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+
+  .studio-chip-hover:hover:not(:disabled) {
+    transform: translateY(-1px);
+    border-color: var(--border-strong);
+  }
+}
+
+/* Smooth View-Transition & Overlay Entry Keyframes */
+@keyframes viewEnter {
+  from {
+    opacity: 0;
+    transform: translateY(7px) scale(0.996);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes modalPopEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes popoverDrop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes backdropFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.view-enter {
+  animation: viewEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: opacity, transform;
+}
+
+.modal-enter {
+  animation: modalPopEnter 230ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: opacity, transform;
+}
+
+.popover-enter {
+  animation: popoverDrop 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: top right;
+}
+
+.backdrop-enter {
+  animation: backdropFade 180ms ease-out both;
 }
 
 /* Smooth precision scrollbars */
@@ -275,10 +382,63 @@
   justify-content: center;
 }
 
+@keyframes mechArrowDraw {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes mechOverlapPulse {
+  0%,
+  100% {
+    opacity: 0.72;
+    transform: scale(0.97);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes mechBondFlow {
+  from {
+    stroke-dashoffset: 18;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.mech-arrow-draw {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation-name: mechArrowDraw;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  animation-fill-mode: both;
+}
+
+.mech-overlap-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mechOverlapPulse 2.8s ease-in-out infinite;
+}
+
+.mech-bond-forming {
+  animation: mechBondFlow 1.6s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+
+  .mech-arrow-draw {
+    stroke-dashoffset: 0 !important;
+  }
 }
+

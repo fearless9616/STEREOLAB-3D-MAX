@@ -4,7 +4,6 @@ import {
   Film,
   ImagePlus,
   Loader2,
-  MessageSquare,
   Send,
   Settings,
   Sparkles,
@@ -19,8 +18,11 @@ import {
   type QuickChatTurn,
 } from '../services/geminiClient';
 import { triggerSensoryFeedback } from '../services/sensoryFeedback';
+import { inferMediaMimeType, readFileAsDataUrlSafe } from '../services/fileReader';
 
 interface FloatingGeminiChatProps {
+  open: boolean;
+  onClose: () => void;
   activeModule: AppModule;
   activeMolecule: Molecule3D;
   onOpenSettings: () => void;
@@ -54,21 +56,57 @@ const QUICK_STARTERS = [
   'Compare anti vs gauche stability in ethylene glycol Newman projection.',
 ];
 
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Could not read the selected file.'));
-    reader.readAsDataURL(file);
+async function maybeOptimizeChatImage(
+  dataUrl: string,
+  mimeType: string,
+  rawBytes: number,
+): Promise<{ dataUrl: string; mimeType: string }> {
+  // Keep small standard PNG/JPEG/WEBP/GIF files untouched; downscale huge camera shots or non-standard formats (e.g. BMP/HEIC decoded by browser)
+  const isStandard = /^image\/(jpeg|png|webp|gif)$/.test(mimeType);
+  if (isStandard && rawBytes <= 2.2 * 1024 * 1024) {
+    return { dataUrl, mimeType };
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxDim = 1440;
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        if (!w || !h) {
+          resolve({ dataUrl, mimeType });
+          return;
+        }
+        const scale = Math.min(1, maxDim / Math.max(w, h));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(w * scale));
+        canvas.height = Math.max(1, Math.round(h * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve({ dataUrl, mimeType });
+          return;
+        }
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const compressed = canvas.toDataURL('image/jpeg', 0.86);
+        resolve({ dataUrl: compressed, mimeType: 'image/jpeg' });
+      } catch {
+        resolve({ dataUrl, mimeType });
+      }
+    };
+    img.onerror = () => resolve({ dataUrl, mimeType });
+    img.src = dataUrl;
   });
 }
 
 export const FloatingGeminiChat: React.FC<FloatingGeminiChatProps> = ({
+  open,
+  onClose,
   activeModule,
   activeMolecule,
   onOpenSettings,
 }) => {
-  const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
   const [input, setInput] = useState('');
   const [pendingMedia, setPendingMedia] = useState<PendingAttachment | null>(null);
@@ -82,12 +120,16 @@ export const FloatingGeminiChat: React.FC<FloatingGeminiChatProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    const focusTimer = window.setTimeout(() => textareaRef.current?.focus(), 60);
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open]);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, onClose]);
 
   useEffect(() => {
     if (open && scrollRef.current) {
@@ -96,37 +138,45 @@ export const FloatingGeminiChat: React.FC<FloatingGeminiChatProps> = ({
   }, [messages, sending, open]);
 
   const handleFilePick = async (e: React.ChangeEvent<HTMLInputElement>, kind: 'image' | 'video') => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
+    const inputEl = e.currentTarget;
+    const file = inputEl.files?.[0];
     if (!file) return;
 
     setError(null);
-    if (file.size > MAX_MEDIA_BYTES) {
-      setError({
-        message: `${file.name} is ${(file.size / (1024 * 1024)).toFixed(1)} MB. Please attach a photo or short video under 18 MB.`,
-        needsKey: false,
-      });
-      return;
-    }
-
-    const mime = file.type || (kind === 'image' ? 'image/jpeg' : 'video/mp4');
-    if (kind === 'image' && !mime.startsWith('image/')) {
-      setError({ message: 'Please select a valid image file (PNG, JPEG, WEBP).', needsKey: false });
-      return;
-    }
-    if (kind === 'video' && !mime.startsWith('video/')) {
-      setError({ message: 'Please select a valid video file (MP4, WEBM, MOV).', needsKey: false });
-      return;
-    }
-
     try {
-      const dataUrl = await readFileAsDataUrl(file);
+      if (file.size > MAX_MEDIA_BYTES) {
+        setError({
+          message: `${file.name} is ${(file.size / (1024 * 1024)).toFixed(1)} MB. Please attach a photo or short video under 18 MB.`,
+          needsKey: false,
+        });
+        return;
+      }
+
+      const inferred = inferMediaMimeType(file.name, file.type, kind);
+      if (!inferred.valid) {
+        setError({
+          message:
+            kind === 'image'
+              ? 'Please select a valid image file (JPG, PNG, WebP, or GIF).'
+              : 'Please select a valid video file (MP4, WebM, MOV, or 3GP).',
+          needsKey: false,
+        });
+        return;
+      }
+
+      // Read file bytes BEFORE clearing inputEl.value (prevents Android content:// NotReadableError)
+      const rawDataUrl = await readFileAsDataUrlSafe(file, inferred.mimeType);
+      const finalMedia =
+        kind === 'image'
+          ? await maybeOptimizeChatImage(rawDataUrl, inferred.mimeType, file.size)
+          : { dataUrl: rawDataUrl, mimeType: inferred.mimeType };
+
       setPendingMedia({
         kind,
-        mimeType: mime,
-        base64: dataUrl,
-        previewUrl: dataUrl,
-        fileName: file.name,
+        mimeType: finalMedia.mimeType,
+        base64: finalMedia.dataUrl,
+        previewUrl: finalMedia.dataUrl,
+        fileName: file.name || (kind === 'image' ? 'photo.jpg' : 'video.mp4'),
         sizeMb: Number((file.size / (1024 * 1024)).toFixed(2)),
       });
       triggerSensoryFeedback('atomSelect', { element: 'O' });
@@ -135,6 +185,8 @@ export const FloatingGeminiChat: React.FC<FloatingGeminiChatProps> = ({
         message: err instanceof Error ? err.message : 'Unable to load attachment.',
         needsKey: false,
       });
+    } finally {
+      inputEl.value = '';
     }
   };
 
@@ -235,7 +287,7 @@ export const FloatingGeminiChat: React.FC<FloatingGeminiChatProps> = ({
       <input
         ref={imageInputRef}
         type="file"
-        accept="image/png,image/jpeg,image/webp,image/gif"
+        accept="image/*"
         aria-label="Upload photo for Gemini chat"
         data-testid="quick-chat-photo-input"
         onChange={(e) => void handleFilePick(e, 'image')}
@@ -244,90 +296,77 @@ export const FloatingGeminiChat: React.FC<FloatingGeminiChatProps> = ({
       <input
         ref={videoInputRef}
         type="file"
-        accept="video/mp4,video/webm,video/quicktime,video/3gpp"
+        accept="video/*"
         aria-label="Upload video for Gemini chat"
         data-testid="quick-chat-video-input"
         onChange={(e) => void handleFilePick(e, 'video')}
         className="hidden"
       />
 
-      {/* Corner Floating Launcher Button (sits cleanly above mobile dock on <768px) */}
-      {!open && (
-        <button
-          type="button"
-          data-testid="floating-gemini-chat-trigger"
-          aria-label="Open Gemini Quick Chat with photo and video support"
-          onClick={() => {
-            setOpen(true);
-            setTimeout(() => textareaRef.current?.focus(), 60);
-          }}
-          style={{
-            backgroundColor: 'var(--accent-primary)',
-            color: 'var(--accent-contrast)',
-          }}
-          className="fixed right-4 bottom-[74px] md:bottom-5 z-40 h-11 px-4 rounded-xl shadow-lg border border-white/15 flex items-center gap-2 text-xs font-semibold hover:opacity-95 active:scale-[0.98] transition-all cursor-pointer"
-        >
-          <MessageSquare className="w-4 h-4 shrink-0" />
-          <span>Gemini Chat</span>
-        </button>
-      )}
-
-      {/* Expandable Floating Quick Chat Drawer */}
+      {/* Centered 90% Viewport Popup Window below main bar (preserves active tab & data underneath) */}
       {open && (
-        <section
-          role="dialog"
-          aria-label="Gemini Quick Chemistry Chat"
-          data-testid="floating-gemini-chat-drawer"
-          className="fixed right-3 sm:right-5 bottom-[72px] md:bottom-5 z-50 w-[calc(100vw-1.5rem)] sm:w-[400px] max-h-[min(78dvh,600px)] flex flex-col rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-2xl overflow-hidden text-[var(--text-primary)]"
+        <div
+          data-testid="floating-gemini-chat-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onClose();
+          }}
+          className="backdrop-enter fixed inset-x-0 top-14 sm:top-[60px] bottom-0 z-50 bg-black/55 flex items-center justify-center p-2 sm:p-3"
         >
-          {/* Header */}
-          <div className="shrink-0 px-4 py-3 border-b border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/60 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div
-                className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
-                style={{
-                  backgroundColor: 'var(--accent-soft)',
-                  color: 'var(--accent-primary)',
-                }}
-              >
-                <Sparkles className="w-4 h-4" />
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-label="Gemini Quick Chemistry Chat"
+            data-testid="floating-gemini-chat-drawer"
+            className="modal-enter w-[90vw] h-[92%] max-h-[90dvh] flex flex-col rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-2xl overflow-hidden text-[var(--text-primary)]"
+          >
+            {/* Header */}
+            <div className="shrink-0 px-4 sm:px-5 py-3 border-b border-[var(--border-hairline)] bg-[var(--bg-surface-muted)]/60 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: 'var(--accent-soft)',
+                    color: 'var(--accent-primary)',
+                  }}
+                >
+                  <Sparkles className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="font-editorial text-sm sm:text-base font-semibold text-[var(--text-primary)] leading-tight truncate">
+                    Gemini Chemistry Chat
+                  </h2>
+                  <p className="text-[11px] text-[var(--text-muted)] truncate">
+                    {moduleLabel} · Photo &amp; Video Ready · Current tab stays intact
+                  </p>
+                </div>
               </div>
-              <div className="min-w-0">
-                <h2 className="font-editorial text-sm font-semibold text-[var(--text-primary)] leading-tight truncate">
-                  Gemini Chemistry Chat
-                </h2>
-                <p className="text-[11px] text-[var(--text-muted)] truncate">
-                  {moduleLabel} · Photo &amp; Video Ready
-                </p>
-              </div>
-            </div>
 
-            <div className="flex items-center gap-1 shrink-0">
-              {messages.length > 0 && (
+              <div className="flex items-center gap-1 shrink-0">
+                {messages.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMessages([]);
+                      setError(null);
+                    }}
+                    aria-label="Clear chat history"
+                    title="Clear chat"
+                    className="w-8 h-8 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)] flex items-center justify-center cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => {
-                    setMessages([]);
-                    setError(null);
-                  }}
-                  aria-label="Clear chat history"
-                  title="Clear chat"
+                  data-testid="floating-gemini-chat-close"
+                  onClick={onClose}
+                  aria-label="Close Gemini Quick Chat"
                   className="w-8 h-8 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)] flex items-center justify-center cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4" />
                 </button>
-              )}
-              <button
-                type="button"
-                data-testid="floating-gemini-chat-close"
-                onClick={() => setOpen(false)}
-                aria-label="Close Gemini Quick Chat"
-                className="w-8 h-8 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)] flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              </div>
             </div>
-          </div>
 
           {/* Scrollable Message Thread */}
           <div
@@ -424,7 +463,7 @@ export const FloatingGeminiChat: React.FC<FloatingGeminiChatProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setOpen(false);
+                    onClose();
                     onOpenSettings();
                   }}
                   className="shrink-0 px-2 py-1 rounded-lg bg-rose-500 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
@@ -540,7 +579,8 @@ export const FloatingGeminiChat: React.FC<FloatingGeminiChatProps> = ({
               </button>
             </div>
           </div>
-        </section>
+          </section>
+        </div>
       )}
     </>
   );

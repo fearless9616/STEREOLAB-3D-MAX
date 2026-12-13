@@ -771,19 +771,20 @@ app.post('/api/gemini/quick-chat', async (req: Request, res: Response) => {
       const cleanBase64 = media.base64.includes(',')
         ? media.base64.split(',')[1]
         : media.base64;
-      const rawMime = typeof media.mimeType === 'string' ? media.mimeType.trim() : '';
+      const rawMime = typeof media.mimeType === 'string' ? media.mimeType.split(';')[0].trim().toLowerCase() : '';
+      const normalizedMime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
       const isValidMime =
-        /^image\/(jpeg|jpg|png|webp|gif|heic|heif)$/i.test(rawMime) ||
-        /^video\/(mp4|webm|quicktime|mpeg|3gpp|x-matroska)$/i.test(rawMime);
+        /^image\/(jpeg|png|webp|gif|heic|heif|bmp|avif)$/i.test(normalizedMime) ||
+        /^video\/(mp4|webm|quicktime|mpeg|3gpp|x-matroska|ogg)$/i.test(normalizedMime);
       if (!isValidMime) {
         res.status(400).json({
-          error: 'Unsupported file format. Please upload a PNG/JPEG/WEBP photo or MP4/WEBM/MOV video.',
+          error: 'Unsupported file format. Please upload a PNG/JPEG/WebP photo or MP4/WebM/MOV video.',
         });
         return;
       }
       userParts.push({
         inlineData: {
-          mimeType: rawMime.toLowerCase() === 'image/jpg' ? 'image/jpeg' : rawMime.toLowerCase(),
+          mimeType: normalizedMime,
           data: cleanBase64,
         },
       });

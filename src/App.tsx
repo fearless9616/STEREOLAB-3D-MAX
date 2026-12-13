@@ -5,6 +5,7 @@ import {
   Beaker,
   GraduationCap,
   Layers,
+  MessageSquare,
   Settings,
   ShieldCheck,
   Trophy,
@@ -42,6 +43,7 @@ import {
   saveQuizStatsLocal,
   saveScanLocal,
 } from './services/storage';
+import { readFileAsTextSafe } from './services/fileReader';
 import { HomeWorkspace } from './components/HomeWorkspace';
 import { OrganicHubWorkspace, type OrganicHubTab } from './components/OrganicHubWorkspace';
 import { InorganicWorkspace, type InorganicSubTab } from './components/InorganicWorkspace';
@@ -183,6 +185,7 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const [sensoryPrefs, setSensoryPrefs] = useState<SensoryPreferences>(() =>
     readSensoryPreferences(),
   );
@@ -373,7 +376,7 @@ export default function App() {
   };
 
   const handleImportJsonFile = async (file: File) => {
-    const text = await file.text();
+    const text = await readFileAsTextSafe(file);
     const parsed = parseBackupJson(text);
     await replaceAllLocalData(parsed);
     const reloaded = await loadLocalStudyData();
@@ -385,8 +388,8 @@ export default function App() {
   return (
     <AppErrorBoundary>
       <div className="h-[100dvh] w-full max-w-full overflow-hidden flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-        {/* Architectural 3-Zone Top Navigation Bar */}
-        <header className="shrink-0 h-14 sm:h-[60px] px-3.5 sm:px-6 lg:px-8 bg-[var(--bg-surface)]/95 backdrop-blur-md border-b border-[var(--border-hairline)] flex items-center justify-between gap-3 sm:gap-6 lg:gap-8 relative z-50 w-full max-w-full">
+        {/* Architectural 3-Zone Top Navigation Bar (stays above chat popup so tapping chat icon toggles it cleanly) */}
+        <header className="shrink-0 h-14 sm:h-[60px] px-3.5 sm:px-6 lg:px-8 bg-[var(--bg-surface)]/95 backdrop-blur-md border-b border-[var(--border-hairline)] flex items-center justify-between gap-3 sm:gap-6 lg:gap-8 relative z-[60] w-full max-w-full">
           {/* Zone 1: Sculpted Brand Wordmark */}
           <button
             type="button"
@@ -425,7 +428,7 @@ export default function App() {
                   data-testid={`nav-${id}`}
                   aria-current={active ? 'page' : undefined}
                   onClick={() => setActiveModule(id)}
-                  className={`relative h-full px-0.5 text-[13px] font-medium flex items-center transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`group relative h-full px-0.5 text-[13px] font-medium flex items-center transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
                       ? 'text-[var(--text-primary)] font-semibold'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -435,8 +438,10 @@ export default function App() {
                   <span className="hidden lg:inline">{label}</span>
                   <span
                     aria-hidden="true"
-                    className={`absolute inset-x-0 bottom-0 h-[2px] rounded-full transition-opacity duration-150 ${
-                      active ? 'opacity-100' : 'opacity-0'
+                    className={`absolute inset-x-0 bottom-0 h-[2px] rounded-full origin-center transition-transform duration-200 ease-out ${
+                      active
+                        ? 'scale-x-100 opacity-100'
+                        : 'scale-x-0 opacity-60 group-hover:scale-x-100'
                     }`}
                     style={{ backgroundColor: 'var(--accent-primary)' }}
                   />
@@ -447,6 +452,43 @@ export default function App() {
 
           {/* Zone 3: Understated Utility Controls */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              data-testid="floating-gemini-chat-trigger"
+              aria-pressed={chatOpen}
+              aria-expanded={chatOpen}
+              aria-label={
+                chatOpen
+                  ? 'Hide Gemini Chemistry Chat popup'
+                  : 'Open Gemini Chemistry Chat popup with photo and video support'
+              }
+              title={chatOpen ? 'Hide Gemini Chat' : 'Open Gemini Chat'}
+              onClick={() => {
+                setChatOpen((prev) => !prev);
+                triggerSensoryFeedback('quizSelect');
+              }}
+              style={
+                chatOpen
+                  ? {
+                      backgroundColor: 'var(--accent-primary)',
+                      color: 'var(--accent-contrast)',
+                      borderColor: 'var(--accent-primary)',
+                    }
+                  : undefined
+              }
+              className={`studio-tab-btn h-8 sm:h-9 w-8 sm:w-auto sm:px-2.5 rounded-lg border flex items-center justify-center gap-1.5 text-xs font-semibold shrink-0 cursor-pointer ${
+                chatOpen
+                  ? 'shadow-xs'
+                  : 'bg-transparent border-[var(--border-hairline)] text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-muted)]/60'
+              }`}
+            >
+              <MessageSquare
+                className="w-4 h-4 shrink-0"
+                style={chatOpen ? undefined : { color: 'var(--accent-primary)' }}
+              />
+              <span className="hidden sm:inline">Chat</span>
+            </button>
+
             <button
               type="button"
               data-testid="header-audio-toggle-btn"
@@ -512,8 +554,9 @@ export default function App() {
           </div>
         </header>
 
-        {/* Main Workspace Container */}
+        {/* Main Workspace Container with Smooth View-Transition on Module Switch */}
         <main className="flex-1 min-w-0 min-h-0 overflow-hidden">
+          <div key={activeModule} className="h-full min-h-0 view-enter">
           {activeModule === 'home' && (
             <HomeWorkspace
               userName={user?.displayName}
@@ -627,6 +670,7 @@ export default function App() {
               onOpenCommandPalette={() => setCommandPaletteOpen(true)}
             />
           )}
+          </div>
         </main>
 
         {/* Spacious 5-Column Mobile Bottom Dock (< 768px only) */}
@@ -696,8 +740,10 @@ export default function App() {
           onOpenSettings={() => setSettingsOpen(true)}
         />
 
-        {/* Floating Corner Gemini Quick Chat (Photo + Video Upload) */}
+        {/* Non-obstructive 90% Popup Gemini Chat Overlay (toggled from main bar without disturbing current tab) */}
         <FloatingGeminiChat
+          open={chatOpen}
+          onClose={() => setChatOpen(false)}
           activeModule={activeModule}
           activeMolecule={activeMolecule}
           onOpenSettings={() => setSettingsOpen(true)}

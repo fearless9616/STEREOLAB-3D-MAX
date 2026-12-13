@@ -15,7 +15,7 @@ test('parseApiJsonResponse parses valid JSON on HTTP 200', () => {
 test('parseApiJsonResponse reports actionable message on empty 404/405 static host response', () => {
   assert.throws(
     () => parseApiJsonResponse(405, false, '', 'Structure scan'),
-    /requires the StereoLab 3D backend server/i,
+    /needs a Gemini API key on this host/i,
   );
 });
 

@@ -60,6 +60,7 @@ import {
   type FlashcardProgressMap,
   type SrsRating,
 } from '../chemistry/flashcardSrs';
+import { MechanismArrowStage } from './MechanismArrowStage';
 
 interface NameReactionFlashcardStudioProps {
   onOpenInLab: (mol: Molecule3D) => void;
@@ -1471,6 +1472,14 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
                                 </span>
                               )}
                             </div>
+
+                            {/* Live Animated Curved Electron-Pushing Arrow & Orbital Overlap Stage */}
+                            <MechanismArrowStage
+                              cardId={activeCard.id}
+                              stepIndex={activeMechStepIdx}
+                              stepTitle={activeStep.title}
+                              isRds={activeStep.isRds}
+                            />
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                               <div className="p-2.5 rounded-lg bg-[var(--bg-surface-muted)]/70 border border-[var(--border-hairline)] space-y-0.5">

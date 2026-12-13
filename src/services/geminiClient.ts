@@ -63,7 +63,7 @@ const DIRECT_MODEL_CHAIN = [
  * or missing server-side GEMINI_API_KEY.
  */
 export function isStaticOrUnconfiguredBackendError(message: string): boolean {
-  return /requires the StereoLab 3D backend server|reached a static page instead of the backend API|HTTP 405|GEMINI_API_KEY|API key is missing/i.test(
+  return /requires the StereoLab 3D backend server|no backend API route detected|needs a Gemini API key on this host|reached a static page instead of the backend API|HTTP 405|GEMINI_API_KEY|API key is missing/i.test(
     message,
   );
 }

@@ -74,10 +74,20 @@ export const LabHubWorkspace: React.FC<LabHubWorkspaceProps> = ({
     { id: 'conformers', label: 'Chair Flip & Newman', icon: Hexagon },
   ];
 
+  const isFullViewportStage = activeTab === 'builder';
+
   return (
-    <div className="flex flex-col h-full min-h-0 bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-hidden">
+    <div
+      className={
+        isFullViewportStage
+          ? 'flex flex-col h-full min-h-0 bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-hidden'
+          : 'h-full min-h-0 overflow-y-auto bg-[var(--bg-canvas)] text-[var(--text-primary)]'
+      }
+    >
       {/* Compact Lab Sub-Switcher */}
-      <div className="shrink-0 bg-[var(--bg-surface)] border-b border-[var(--border-hairline)] px-4 sm:px-6 py-2">
+      <div
+        className={`${isFullViewportStage ? 'shrink-0' : ''} bg-[var(--bg-surface)] border-b border-[var(--border-hairline)] px-4 sm:px-6 py-2`}
+      >
         <div
           role="tablist"
           aria-label="3D Lab modes"
@@ -102,7 +112,7 @@ export const LabHubWorkspace: React.FC<LabHubWorkspaceProps> = ({
                       }
                     : undefined
                 }
-                className={`h-8 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`studio-tab-btn h-8 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 border whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? 'shadow-xs'
                     : 'bg-[var(--bg-surface-muted)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -116,8 +126,11 @@ export const LabHubWorkspace: React.FC<LabHubWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Active 3D Lab Panel */}
-      <div className="flex-1 min-h-0 overflow-hidden">
+      {/* Active 3D Lab Panel with Smooth View Transition */}
+      <div
+        key={activeTab}
+        className={isFullViewportStage ? 'flex-1 min-h-0 overflow-hidden view-enter' : 'view-enter'}
+      >
         {activeTab === 'builder' && (
           <LabWorkspace
             molecule={molecule}
@@ -145,7 +158,7 @@ export const LabHubWorkspace: React.FC<LabHubWorkspaceProps> = ({
         )}
 
         {activeTab === 'mo' && (
-          <div className="h-full overflow-y-auto px-4 sm:px-6 py-5">
+          <div className="px-4 sm:px-6 py-5">
             <div className="max-w-7xl mx-auto space-y-6">
               <MolecularOrbitalVisualizer />
               <StudioFooter
@@ -158,7 +171,7 @@ export const LabHubWorkspace: React.FC<LabHubWorkspaceProps> = ({
         )}
 
         {activeTab === 'conformers' && (
-          <div className="h-full overflow-y-auto px-4 sm:px-6 py-5">
+          <div className="px-4 sm:px-6 py-5">
             <div className="max-w-6xl mx-auto space-y-5">
               <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] w-fit">
                 <button

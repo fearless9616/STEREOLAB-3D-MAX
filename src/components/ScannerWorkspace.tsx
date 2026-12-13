@@ -23,6 +23,7 @@ import {
   subscribeByokKeyChange,
   type StoredByokRecord,
 } from '../services/byokKey';
+import { inferMediaMimeType, readFileAsDataUrlSafe } from '../services/fileReader';
 import { MolecularViewport3D } from './MolecularViewport3D';
 
 interface ScannerWorkspaceProps {
@@ -247,35 +248,38 @@ export const ScannerWorkspace: React.FC<ScannerWorkspaceProps> = ({
   };
 
   const handleFileSelected = async (file: File) => {
-    if (!file.type.startsWith('image/')) {
+    const inferred = inferMediaMimeType(file.name, file.type, 'image');
+    if (!inferred.valid) {
       setScanError('Please upload a JPG, PNG, or WebP image of a chemical structure.');
       return;
     }
     setScanError(null);
-    const reader = new FileReader();
-    reader.onerror = () => {
-      setScanError('Could not read the selected image file. Please try again.');
-    };
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => {
-        setScanError(
-          'This image format could not be decoded by your browser. Please upload a JPG, PNG, or WebP photo.',
-        );
-      };
-      img.onload = async () => {
-        try {
-          const { dataUrl, base64 } = await compressImageToJpeg(img);
-          await runGeminiScan(base64, dataUrl);
-        } catch (err) {
-          setScanError(
-            err instanceof Error ? err.message : 'Failed to process uploaded image.',
+    try {
+      const dataUrl = await readFileAsDataUrlSafe(file, inferred.mimeType);
+      await new Promise<void>((resolve, reject) => {
+        const img = new Image();
+        img.onerror = () =>
+          reject(
+            new Error(
+              'This image format could not be decoded by your browser. Please upload a JPG, PNG, or WebP photo.',
+            ),
           );
-        }
-      };
-      img.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
+        img.onload = async () => {
+          try {
+            const { dataUrl: compressedUrl, base64 } = await compressImageToJpeg(img);
+            await runGeminiScan(base64, compressedUrl);
+            resolve();
+          } catch (err) {
+            reject(err);
+          }
+        };
+        img.src = dataUrl;
+      });
+    } catch (err) {
+      setScanError(
+        err instanceof Error ? err.message : 'Failed to process uploaded image.',
+      );
+    }
   };
 
   const handleSaveScan = async () => {
@@ -427,10 +431,15 @@ export const ScannerWorkspace: React.FC<ScannerWorkspaceProps> = ({
               accept="image/*"
               aria-label="Upload chemical structure photo"
               className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = '';
-                if (file) void handleFileSelected(file);
+              onChange={async (e) => {
+                const inputEl = e.currentTarget;
+                const file = inputEl.files?.[0];
+                if (!file) return;
+                try {
+                  await handleFileSelected(file);
+                } finally {
+                  inputEl.value = '';
+                }
               }}
             />
 

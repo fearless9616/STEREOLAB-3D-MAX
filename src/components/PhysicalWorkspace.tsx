@@ -140,9 +140,15 @@ export const PhysicalWorkspace: React.FC<PhysicalWorkspaceProps> = ({
   ];
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-hidden">
-      {/* Workspace Header & Segmented Sub-Navigation */}
-      <div className="shrink-0 bg-[var(--bg-surface)] border-b border-[var(--border-hairline)] px-4 sm:px-6 py-3.5 space-y-3">
+    <div
+      data-testid="physical-workspace-scroll"
+      className="h-full min-h-0 overflow-y-auto bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+    >
+      {/* Workspace Header & Segmented Sub-Navigation (scrolls cleanly with content) */}
+      <div
+        data-testid="physical-header-bar"
+        className="bg-[var(--bg-surface)] border-b border-[var(--border-hairline)] px-4 sm:px-6 py-3.5 space-y-3"
+      >
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-0.5 min-w-0">
             <h1 className="font-editorial text-xl sm:text-2xl font-semibold text-[var(--text-primary)]">
@@ -157,7 +163,7 @@ export const PhysicalWorkspace: React.FC<PhysicalWorkspaceProps> = ({
             type="button"
             data-testid="physical-open-quiz-btn"
             onClick={onJumpToPhysicalQuiz}
-            className="h-9 px-3.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/22 border border-emerald-500/40 text-emerald-700 dark:text-[#34D399] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            className="studio-tab-btn h-9 px-3.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/22 border border-emerald-500/40 text-emerald-700 dark:text-[#34D399] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Trophy className="w-3.5 h-3.5 shrink-0" />
             <span>
@@ -191,7 +197,7 @@ export const PhysicalWorkspace: React.FC<PhysicalWorkspaceProps> = ({
                       }
                     : undefined
                 }
-                className={`h-9 px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`studio-tab-btn h-9 px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? 'shadow-xs'
                     : 'bg-[var(--bg-surface-muted)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -205,8 +211,8 @@ export const PhysicalWorkspace: React.FC<PhysicalWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Main Scrollable Content */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5">
+      {/* Main Content with Smooth View Transition */}
+      <div key={subTab} className="view-enter px-4 sm:px-6 py-5">
         <div className="max-w-7xl mx-auto space-y-6">
           {subTab === 'solvers' && <PhysicalChemLab />}
 

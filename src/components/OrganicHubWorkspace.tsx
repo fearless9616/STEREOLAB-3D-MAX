@@ -196,9 +196,15 @@ export const OrganicHubWorkspace: React.FC<OrganicHubWorkspaceProps> = ({
   ];
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-hidden">
-      {/* Compact Unified Organic Section Switcher */}
-      <div className="shrink-0 bg-[var(--bg-surface)] border-b border-[var(--border-hairline)] px-4 sm:px-6 py-2.5">
+    <div
+      data-testid="organic-workspace-scroll"
+      className="h-full min-h-0 overflow-y-auto bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+    >
+      {/* Compact Unified Organic Section Switcher (scrolls away naturally as user reads down) */}
+      <div
+        data-testid="organic-subtabs-bar"
+        className="bg-[var(--bg-surface)] border-b border-[var(--border-hairline)] px-4 sm:px-6 py-2.5"
+      >
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
           <div
             role="tablist"
@@ -224,7 +230,7 @@ export const OrganicHubWorkspace: React.FC<OrganicHubWorkspaceProps> = ({
                         }
                       : undefined
                   }
-                  className={`h-9 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`studio-tab-btn h-9 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 border whitespace-nowrap shrink-0 cursor-pointer ${
                     active
                       ? 'shadow-xs'
                       : 'bg-[var(--bg-surface-muted)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -241,7 +247,7 @@ export const OrganicHubWorkspace: React.FC<OrganicHubWorkspaceProps> = ({
             type="button"
             data-testid="organic-open-quiz-btn"
             onClick={() => onJumpToOrganicQuiz()}
-            className="hidden sm:flex h-9 px-3 rounded-xl bg-indigo-500/12 hover:bg-indigo-500/20 border border-indigo-500/35 text-indigo-600 dark:text-[#A78BFA] text-xs font-semibold items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            className="studio-tab-btn hidden sm:flex h-9 px-3 rounded-xl bg-indigo-500/12 hover:bg-indigo-500/20 border border-indigo-500/35 text-indigo-600 dark:text-[#A78BFA] text-xs font-semibold items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Trophy className="w-3.5 h-3.5 shrink-0" />
             <span>
@@ -252,8 +258,8 @@ export const OrganicHubWorkspace: React.FC<OrganicHubWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Active Sub-Workspace */}
-      <div className="flex-1 min-h-0 overflow-hidden">
+      {/* Active Sub-Workspace with Smooth View Transition */}
+      <div key={activeTab} className="view-enter">
         {activeTab === 'syllabus' && (
           <SyllabusWorkspace
             masteredTopicIds={masteredTopicIds}
@@ -264,7 +270,7 @@ export const OrganicHubWorkspace: React.FC<OrganicHubWorkspaceProps> = ({
         )}
 
         {activeTab === 'comparator' && (
-          <div className="h-full overflow-y-auto px-4 sm:px-6 py-5">
+          <div className="px-4 sm:px-6 py-5">
             <div className="space-y-6">
               <StereoComparatorPolarimeter onOpenInLab={onOpenInLab} />
               <div className="max-w-7xl mx-auto">
@@ -279,7 +285,7 @@ export const OrganicHubWorkspace: React.FC<OrganicHubWorkspaceProps> = ({
         )}
 
         {activeTab === 'flashcards' && (
-          <div className="h-full overflow-y-auto px-4 sm:px-6 py-5">
+          <div className="px-4 sm:px-6 py-5">
             <div className="space-y-6">
               <NameReactionFlashcardStudio onOpenInLab={onOpenInLab} />
               <div className="max-w-7xl mx-auto">
@@ -309,7 +315,7 @@ export const OrganicHubWorkspace: React.FC<OrganicHubWorkspaceProps> = ({
         )}
 
         {activeTab === 'tests' && (
-          <div className="h-full overflow-y-auto px-4 sm:px-6 py-5">
+          <div className="px-4 sm:px-6 py-5">
             <div className="max-w-7xl mx-auto space-y-6">
               <OrganicLabTestMatrix />
               <StudioFooter
@@ -322,7 +328,7 @@ export const OrganicHubWorkspace: React.FC<OrganicHubWorkspaceProps> = ({
         )}
 
         {activeTab === 'reagents' && (
-          <div className="h-full overflow-y-auto px-4 sm:px-6 py-5">
+          <div className="px-4 sm:px-6 py-5">
             <div className="max-w-6xl mx-auto space-y-5">
               {/* Sub-view Selector */}
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -546,7 +552,7 @@ export const OrganicHubWorkspace: React.FC<OrganicHubWorkspaceProps> = ({
                     {filteredReactions.map((rxn) => {
                       const preset = ALL_PRESET_MAP[rxn.relatedPresetId];
                       return (
-                        <div key={rxn.id} className="ios-card p-4 sm:p-5 flex flex-col justify-between gap-3">
+                        <div key={rxn.id} className="ios-card studio-card-hover p-4 sm:p-5 flex flex-col justify-between gap-3">
                           <div className="space-y-2">
                             <div className="flex items-start justify-between gap-2">
                               <h3 className="font-display text-sm font-bold text-[var(--text-primary)]">

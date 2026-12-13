@@ -218,11 +218,11 @@ export const SettingsAuthModal: React.FC<SettingsAuthModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-modal-title"
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+      className="backdrop-enter fixed inset-0 z-[70] bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl max-h-[90dvh] flex flex-col overflow-hidden rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] shadow-2xl text-[var(--text-primary)]"
+        className="modal-enter w-full max-w-xl max-h-[90dvh] flex flex-col overflow-hidden rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] shadow-2xl text-[var(--text-primary)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Fixed Non-Overlapping Modal Header */}
@@ -735,10 +735,11 @@ export const SettingsAuthModal: React.FC<SettingsAuthModalProps> = ({
               <input
                 ref={importInputRef}
                 type="file"
-                accept="application/json,.json"
+                accept=".json,application/json,text/plain"
                 className="hidden"
                 onChange={async (e) => {
-                  const f = e.target.files?.[0];
+                  const inputEl = e.currentTarget;
+                  const f = inputEl.files?.[0];
                   if (!f) return;
                   setBackupError(null);
                   try {
@@ -748,8 +749,9 @@ export const SettingsAuthModal: React.FC<SettingsAuthModalProps> = ({
                     setBackupError(
                       err instanceof Error ? err.message : 'Failed to parse backup JSON.',
                     );
+                  } finally {
+                    inputEl.value = '';
                   }
-                  e.target.value = '';
                 }}
               />
               <button

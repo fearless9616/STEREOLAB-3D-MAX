@@ -65,11 +65,13 @@ import { analyzeCondensedFormula } from '../chemistry/condensedFormula';
 import type { ArOrbitalMode } from '../chemistry/arProjection';
 import {
   isByokRequiredError,
+  isStaticOrUnconfiguredBackendError,
   runAiChemistryTutor,
   runAiGenerateIsomers,
   runAiStereoAnalysis,
   type HydratedGeneratedIsomer,
 } from '../services/geminiClient';
+import { generateLocalIsomersForMolecule } from '../chemistry/localIsomerGenerator';
 import {
   MolecularViewport3D,
   type MolecularRenderStyle,
@@ -425,10 +427,21 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
       });
       setLabIsomers(hydrated);
     } catch (err) {
-      setLabIsomersNeedsKey(isByokRequiredError(err));
-      setLabIsomersError(
-        err instanceof Error ? err.message : 'Unable to generate 3D isomers right now.',
-      );
+      const msg = err instanceof Error ? err.message : 'Unable to generate 3D isomers right now.';
+      const needsKey = isByokRequiredError(err) || isStaticOrUnconfiguredBackendError(msg);
+      const localFallback = generateLocalIsomersForMolecule(displayMolecule, localStereo.formula);
+      if (localFallback.length > 0) {
+        setLabIsomers(localFallback);
+        setLabIsomersNeedsKey(needsKey);
+        setLabIsomersError(
+          needsKey
+            ? `Showing ${localFallback.length} instant offline 3D isomers for ${localStereo.formula}. Add a free Gemini API key in Settings for AI-expanded isomer discovery.`
+            : null,
+        );
+      } else {
+        setLabIsomersNeedsKey(needsKey);
+        setLabIsomersError(msg);
+      }
     } finally {
       setLabIsomersLoading(false);
     }
@@ -1538,10 +1551,10 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                   <div className="p-3 rounded-2xl bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] space-y-2.5">
                     <div>
                       <h2 className="font-display text-sm font-bold text-[var(--text-primary)]">
-                        All Isomers & Stereomers
+                        All Isomers &amp; Stereoisomers
                       </h2>
                       <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                        Generate enantiomers, diastereomers, E/Z & structural isomers for{' '}
+                        Generate enantiomers, diastereomers, E/Z &amp; structural isomers for{' '}
                         <span
                           className="font-mono-tabular font-semibold"
                           style={{ color: 'var(--accent-secondary)' }}
@@ -1553,6 +1566,7 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                     </div>
                     <button
                       type="button"
+                      data-testid="lab-generate-isomers-btn"
                       disabled={labIsomersLoading}
                       onClick={() => void handleGenerateLabIsomers()}
                       className="studio-btn-primary w-full py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
@@ -1563,15 +1577,19 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                         <Sparkles className="w-3.5 h-3.5" />
                       )}
                       <span>
-                        {labIsomersLoading ? 'Computing 3D Isomers...' : 'Generate AI 3D Isomers'}
+                        {labIsomersLoading ? 'Computing 3D Isomers...' : 'Generate 3D Isomers'}
                       </span>
                     </button>
                   </div>
 
                   {labIsomersError && (
                     <div
-                      role="alert"
-                      className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/40 text-xs text-rose-500 dark:text-[#FB7185] space-y-2"
+                      role={labIsomers.length > 0 ? 'status' : 'alert'}
+                      className={`p-3 rounded-xl border text-xs space-y-2 ${
+                        labIsomers.length > 0
+                          ? 'bg-sky-500/10 border-sky-500/35 text-sky-700 dark:text-[#7DD3FC]'
+                          : 'bg-rose-500/10 border-rose-500/40 text-rose-500 dark:text-[#FB7185]'
+                      }`}
                     >
                       <p className="leading-relaxed">{labIsomersError}</p>
                       {labIsomersNeedsKey && onOpenSettings && (
@@ -1580,7 +1598,7 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                           onClick={onOpenSettings}
                           className="studio-btn-primary px-3 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer"
                         >
-                          Open Settings & Add Gemini Key
+                          Open Settings &amp; Add Gemini Key
                         </button>
                       )}
                     </div>
@@ -1638,7 +1656,7 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                   {labIsomers.length > 0 && (
                     <div className="space-y-2">
                       <p className="text-xs font-bold text-[#6D4AFF] dark:text-[#A78BFA]">
-                        AI-Generated 3D Isomers ({labIsomers.length})
+                        Generated 3D Isomers ({labIsomers.length})
                       </p>
                       {labIsomers.map((iso, idx) => (
                         <div

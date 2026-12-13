@@ -15,12 +15,12 @@ export function parseApiJsonResponse<T>(
   if (!trimmed) {
     if (status === 404 || status === 405) {
       throw new Error(
-        `${actionLabel} requires the StereoLab 3D backend server (received empty HTTP ${status}). Make sure you are using the full-stack server URL rather than a static-only host.`,
+        `${actionLabel} needs a Gemini API key on this host (no backend API route detected). Open Settings to add your free Gemini API key.`,
       );
     }
     if (status === 413) {
       throw new Error(
-        'The uploaded photo exceeded the server size limit (HTTP 413). Try cropping closer or choosing a smaller image.',
+        'The uploaded file exceeded the server size limit. Try cropping closer or choosing a smaller image or clip.',
       );
     }
     if (status === 502 || status === 503 || status === 504) {
@@ -37,7 +37,7 @@ export function parseApiJsonResponse<T>(
   if (/^<(?:!doctype|html)\b/i.test(trimmed)) {
     if (status === 404 || status === 405 || status === 200) {
       throw new Error(
-        `${actionLabel} reached a static page instead of the backend API (HTTP ${status}). Run StereoLab 3D with its Node/Express server enabled.`,
+        `${actionLabel} reached a static page instead of the backend API. Open Settings to add your free Gemini API key to run AI directly in your browser.`,
       );
     }
     throw new Error(

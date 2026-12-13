@@ -27,8 +27,10 @@ import {
 } from '../services/pubchem';
 import {
   isByokRequiredError,
+  isStaticOrUnconfiguredBackendError,
   runAiGenerateIsomers,
 } from '../services/geminiClient';
+import { generateLocalIsomersForMolecule } from '../chemistry/localIsomerGenerator';
 import { MolecularViewport3D } from './MolecularViewport3D';
 
 interface IsomersWorkspaceProps {
@@ -166,10 +168,21 @@ export const IsomersWorkspace: React.FC<IsomersWorkspaceProps> = ({
       });
       setAiIsomers(built);
     } catch (err) {
-      setAiIsomersNeedsKey(isByokRequiredError(err));
-      setAiIsomersError(
-        err instanceof Error ? err.message : 'Failed to generate AI isomers.',
-      );
+      const msg = err instanceof Error ? err.message : 'Failed to generate AI isomers.';
+      const needsKey = isByokRequiredError(err) || isStaticOrUnconfiguredBackendError(msg);
+      const localFallback = generateLocalIsomersForMolecule(sourceMol, sourceMol.formula);
+      if (localFallback.length > 0) {
+        setAiIsomers(localFallback);
+        setAiIsomersNeedsKey(needsKey);
+        setAiIsomersError(
+          needsKey
+            ? `Showing ${localFallback.length} instant offline 3D isomers for ${sourceMol.formula}. Add a free Gemini API key in Settings for AI-expanded isomer discovery.`
+            : null,
+        );
+      } else {
+        setAiIsomersNeedsKey(needsKey);
+        setAiIsomersError(msg);
+      }
     } finally {
       setAiIsomersLoading(false);
     }
@@ -182,9 +195,9 @@ export const IsomersWorkspace: React.FC<IsomersWorkspaceProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-hidden">
-      {/* Sub-navigation bar */}
-      <div className="shrink-0 bg-[var(--bg-surface)] border-b border-[var(--border-hairline)] px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+    <div className="min-h-full bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      {/* Sub-navigation bar (scrolls away cleanly as user explores isomers) */}
+      <div className="bg-[var(--bg-surface)] border-b border-[var(--border-hairline)] px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-lg sm:text-xl font-bold text-[var(--text-primary)]">
             Isomerism Explorer & Online Compound Library
@@ -206,7 +219,7 @@ export const IsomersWorkspace: React.FC<IsomersWorkspaceProps> = ({
               key={id}
               type="button"
               onClick={() => setSubTab(id)}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+              className={`studio-tab-btn px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                 subTab === id
                   ? 'bg-[#7C5CFF] text-white shadow-xs'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -220,16 +233,16 @@ export const IsomersWorkspace: React.FC<IsomersWorkspaceProps> = ({
       </div>
 
       {savedToast && (
-        <div className="shrink-0 bg-emerald-500/15 border-b border-emerald-500/40 px-4 py-2 text-xs text-emerald-600 dark:text-[#34D399] font-semibold">
+        <div className="bg-emerald-500/15 border-b border-emerald-500/40 px-4 py-2 text-xs text-emerald-600 dark:text-[#34D399] font-semibold">
           {savedToast}
         </div>
       )}
 
       {/* SUB-TAB 1: 6 CURATED JEE ISOMER FAMILIES */}
       {subTab === 'families' && (
-        <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-y-auto lg:overflow-hidden">
+        <div key="isomers-families" className="view-enter flex flex-col lg:flex-row lg:items-start">
           {/* Left Family & Isomer List */}
-          <div className="w-full lg:w-[460px] xl:w-[500px] shrink-0 lg:overflow-y-auto p-4 space-y-4 border-b lg:border-b-0 lg:border-r border-[var(--border-hairline)] bg-[var(--bg-surface)]/40">
+          <div className="w-full lg:w-[460px] xl:w-[500px] shrink-0 p-4 space-y-4 border-b lg:border-b-0 lg:border-r border-[var(--border-hairline)] bg-[var(--bg-surface)]/40">
             {/* 6 Family Selector Cards */}
             <div className="grid grid-cols-2 gap-2.5">
               {ISOMER_FAMILIES.map((fam) => {
@@ -419,7 +432,7 @@ export const IsomersWorkspace: React.FC<IsomersWorkspaceProps> = ({
 
       {/* SUB-TAB 2: LIVE PUBCHEM LIBRARY + RELATED STEREOISOMERS + AI DYNAMIC ISOMER GENERATOR */}
       {subTab === 'pubchem' && (
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 max-w-6xl w-full mx-auto space-y-6">
+        <div key="isomers-pubchem" className="view-enter p-4 sm:p-6 max-w-6xl w-full mx-auto space-y-6">
           {/* Search Bar & Quick Suggestion Chips */}
           <div className="ios-card p-5 space-y-3.5">
             <form
@@ -637,11 +650,15 @@ export const IsomersWorkspace: React.FC<IsomersWorkspaceProps> = ({
             </div>
           )}
 
-          {/* AI Generated Isomers Section */}
+          {/* Generated Isomers Section */}
           {aiIsomersError && (
             <div
-              role="alert"
-              className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/40 text-xs text-rose-500 dark:text-[#FB7185] flex flex-wrap items-center justify-between gap-3"
+              role={aiIsomers.length > 0 ? 'status' : 'alert'}
+              className={`p-3.5 rounded-2xl border text-xs flex flex-wrap items-center justify-between gap-3 ${
+                aiIsomers.length > 0
+                  ? 'bg-sky-500/10 border-sky-500/35 text-sky-700 dark:text-[#7DD3FC]'
+                  : 'bg-rose-500/10 border-rose-500/40 text-rose-500 dark:text-[#FB7185]'
+              }`}
             >
               <span className="leading-relaxed">{aiIsomersError}</span>
               {aiIsomersNeedsKey && (
@@ -650,7 +667,7 @@ export const IsomersWorkspace: React.FC<IsomersWorkspaceProps> = ({
                   onClick={onOpenSettings}
                   className="studio-btn-primary px-3.5 py-1.5 rounded-xl text-xs font-semibold shrink-0 cursor-pointer"
                 >
-                  Open Settings & Add Key
+                  Open Settings &amp; Add Key
                 </button>
               )}
             </div>
@@ -659,7 +676,7 @@ export const IsomersWorkspace: React.FC<IsomersWorkspaceProps> = ({
           {aiIsomers.length > 0 && (
             <div className="space-y-3">
               <h3 className="font-display text-base font-bold text-[var(--text-primary)]">
-                AI-Generated Structural & Stereoisomers ({aiIsomers.length})
+                Generated Structural &amp; Stereoisomers ({aiIsomers.length})
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {aiIsomers.map((iso, i) => (
@@ -710,7 +727,7 @@ export const IsomersWorkspace: React.FC<IsomersWorkspaceProps> = ({
 
       {/* SUB-TAB 3: LOCAL INDEXEDDB VAULT & PORTABLE JSON BACKUP */}
       {subTab === 'vault' && (
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 max-w-6xl w-full mx-auto space-y-6">
+        <div key="isomers-vault" className="view-enter p-4 sm:p-6 max-w-6xl w-full mx-auto space-y-6">
           <div className="ios-card p-5 flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-0.5">
               <h2 className="font-display text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">

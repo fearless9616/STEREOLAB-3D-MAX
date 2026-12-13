@@ -3,6 +3,7 @@ import {
   Atom,
   Beaker,
   BookOpen,
+  Columns2,
   Compass,
   FlaskConical,
   GraduationCap,
@@ -200,6 +201,15 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         keywords: '3d lab molecule builder orbitals ar desk bond line',
         icon: Atom,
         run: () => onJumpToLabTab('builder'),
+      },
+      {
+        id: 'lab-compare-3d',
+        label: 'Side-by-Side 3D Stereoisomer Comparison (Enantiomers & Diastereomers)',
+        category: '3D Lab',
+        keywords:
+          'side by side 3d compare stereoisomers enantiomers diastereomers meso superimpose mirror rmsd ez',
+        icon: Columns2,
+        run: () => onJumpToLabTab('compare'),
       },
       {
         id: 'lab-scan',

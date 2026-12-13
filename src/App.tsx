@@ -655,6 +655,7 @@ export default function App() {
               initialTab={requestedLabTab}
               onConsumeInitialTab={() => setRequestedLabTab(null)}
               molecule={activeMolecule}
+              savedMolecules={savedMolecules}
               onChangeMolecule={handleChangeMolecule}
               onUndo={() => setHistoryIdx((i) => Math.max(0, i - 1))}
               onRedo={() => setHistoryIdx((i) => Math.min(history.length - 1, i + 1))}

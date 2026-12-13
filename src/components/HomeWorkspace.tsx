@@ -6,10 +6,10 @@ import {
   Beaker,
   BookOpen,
   Camera,
+  Columns2,
   Compass,
   FlaskConical,
   GraduationCap,
-  Hexagon,
   Layers,
   ScanLine,
   Search,
@@ -452,6 +452,15 @@ export const HomeWorkspace: React.FC<HomeWorkspaceProps> = ({
               <div className="flex items-center gap-3 shrink-0">
                 <button
                   type="button"
+                  data-testid="home-compare-3d-btn"
+                  onClick={() => onJumpToLabTab('compare')}
+                  className="text-xs font-medium text-slate-300 hover:text-white inline-flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer"
+                >
+                  <Columns2 className="w-3.5 h-3.5" />
+                  <span>Compare 3D</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => onLaunchArDesk(spotlightMol)}
                   className="text-xs font-medium text-slate-300 hover:text-white inline-flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer"
                 >
@@ -855,8 +864,16 @@ export const HomeWorkspace: React.FC<HomeWorkspaceProps> = ({
                   </div>
                 </div>
               </button>
-              <div className="px-5 py-3 border-t border-[var(--border-hairline)] flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-                <Hexagon className="w-3.5 h-3.5 text-[var(--accent-secondary)] shrink-0" />
+              <div className="px-5 py-3 border-t border-[var(--border-hairline)] flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
+                <Columns2 className="w-3.5 h-3.5 text-[var(--accent-secondary)] shrink-0" />
+                <button
+                  type="button"
+                  onClick={() => onJumpToLabTab('compare')}
+                  className="hover:text-[var(--text-primary)] hover:underline underline-offset-4 cursor-pointer"
+                >
+                  Side-by-Side 3D
+                </button>
+                <span aria-hidden="true" className="opacity-40">·</span>
                 <button
                   type="button"
                   onClick={() => onJumpToLabTab('conformers')}

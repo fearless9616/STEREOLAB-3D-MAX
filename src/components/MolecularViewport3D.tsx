@@ -38,6 +38,21 @@ export interface ArViewportConfig {
   onTapDesk?: (offsetX: number, offsetZ: number) => void;
 }
 
+export interface SyncedCameraPose {
+  position: [number, number, number];
+  target: [number, number, number];
+  up: [number, number, number];
+  sourceId: string;
+  version: number;
+}
+
+export interface GhostOverlayConfig {
+  molecule: Molecule3D;
+  /** 0 = fully superimposed at origin, 1 = separated side-by-side */
+  separationFactor: number;
+  showMirrorPlane?: boolean;
+}
+
 export interface MolecularViewport3DProps {
   molecule: Molecule3D;
   renderStyle?: MolecularRenderStyle;
@@ -58,6 +73,11 @@ export interface MolecularViewport3DProps {
     enabled: boolean;
     superimposeFactor: number; // 0 = side-by-side reflection, 1 = superimposed at origin
   };
+  ghostOverlay?: GhostOverlayConfig | null;
+  cameraSync?: SyncedCameraPose | null;
+  cameraSyncId?: string;
+  mirrorCameraX?: boolean;
+  onCameraChange?: (pose: Omit<SyncedCameraPose, 'version'>) => void;
   arConfig?: ArViewportConfig;
   canvasExportRef?: React.MutableRefObject<(() => HTMLCanvasElement | null) | null>;
   compact?: boolean;
@@ -267,6 +287,11 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
   showHydrogens = true,
   rulerAtomIds = [],
   mirrorOverlay,
+  ghostOverlay = null,
+  cameraSync = null,
+  cameraSyncId = 'viewport',
+  mirrorCameraX = false,
+  onCameraChange,
   arConfig,
   canvasExportRef,
   compact = false,
@@ -284,12 +309,14 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     onSelectBond,
     onDropBuilderPiece,
     onTapDesk: arConfig?.onTapDesk,
+    onCameraChange,
   });
   callbacksRef.current = {
     onSelectAtom,
     onSelectBond,
     onDropBuilderPiece,
     onTapDesk: arConfig?.onTapDesk,
+    onCameraChange,
   };
 
   const propsRef = useRef({
@@ -304,6 +331,9 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     showHydrogens,
     rulerAtomIds,
     mirrorOverlay,
+    ghostOverlay,
+    cameraSyncId,
+    mirrorCameraX,
     arConfig,
   });
   propsRef.current = {
@@ -318,6 +348,9 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     showHydrogens,
     rulerAtomIds,
     mirrorOverlay,
+    ghostOverlay,
+    cameraSyncId,
+    mirrorCameraX,
     arConfig,
   };
 
@@ -330,6 +363,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     atomMeshes: THREE.Mesh[];
     requestRender: () => void;
     animateToPlane: (plane: ViewPlanePreset) => void;
+    applyExternalCamera: (pose: SyncedCameraPose) => void;
     rebuildScene: () => void;
     isSoftwareGl: boolean;
   } | null>(null);
@@ -682,13 +716,18 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
         showChiral: chiralOn,
         showHydrogens: showH,
         mirrorOverlay: mOv,
+        ghostOverlay: gOv,
       } = propsRef.current;
 
       const w = renderer.domElement.clientWidth;
       const h = renderer.domElement.clientHeight;
       if (w <= 0 || h <= 0) return;
 
-      const xShift = mOv?.enabled ? -(1 - mOv.superimposeFactor) * 2.4 : 0;
+      const xShift = mOv?.enabled
+        ? -(1 - mOv.superimposeFactor) * 2.4
+        : gOv
+          ? -gOv.separationFactor * 2.35
+          : 0;
       const labels: ProjectedLabel[] = [];
       moleculeGroup.updateMatrixWorld(true);
 
@@ -1450,18 +1489,15 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
         }
       }
 
-      // 4. Symmetry Mirror Plane (sigma) Layer
-      if (opts.showSymmetry && !opts.isMirrorClone) {
-        const planes =
-          mol.symmetryPlanes && mol.symmetryPlanes.length > 0
-            ? mol.symmetryPlanes
-            : [
-                {
-                  center: [0, 0, 0] as [number, number, number],
-                  normal: [1, 0, 0] as [number, number, number],
-                  label: 'σ Reference Plane',
-                },
-              ];
+      // 4. Symmetry Mirror Plane (sigma) Layer — only render when the molecule
+      // actually possesses internal plane(s) of symmetry (never on chiral molecules).
+      if (
+        opts.showSymmetry &&
+        !opts.isMirrorClone &&
+        mol.symmetryPlanes &&
+        mol.symmetryPlanes.length > 0
+      ) {
+        const planes = mol.symmetryPlanes;
 
         for (const sp of planes) {
           const planeGeo = new THREE.PlaneGeometry(5.6, 5.6);
@@ -1659,6 +1695,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
         showHydrogens: hyd,
         rulerAtomIds: rIds,
         mirrorOverlay: mOv,
+        ghostOverlay: gOv,
         arConfig: ar,
       } = propsRef.current;
 
@@ -1693,7 +1730,51 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
         moleculeGroup.rotation.set(0, 0, 0);
       }
 
-      if (mOv?.enabled && !ar?.enabled) {
+      if (gOv && !ar?.enabled) {
+        const sep = gOv.separationFactor * 2.35;
+        buildMoleculeMeshes(moleculeGroup, mol, {
+          renderStyle: style,
+          xOffset: -sep,
+          selectedId: selId,
+          showOrbitals: false,
+          showHybridPlanes: false,
+          showChiral: chi,
+          showSymmetry: false,
+          showHydrogens: hyd,
+          rulerIds: [],
+        });
+        buildMoleculeMeshes(moleculeGroup, gOv.molecule, {
+          renderStyle: style,
+          isMirrorClone: true,
+          xOffset: sep,
+          selectedId: null,
+          showOrbitals: false,
+          showHybridPlanes: false,
+          showChiral: false,
+          showSymmetry: false,
+          showHydrogens: hyd,
+          rulerIds: [],
+        });
+        if (gOv.showMirrorPlane) {
+          const mGeo = new THREE.PlaneGeometry(5.8, 5.8);
+          const mMat = new THREE.MeshBasicMaterial({
+            color: 0x38bdf8,
+            transparent: true,
+            opacity: 0.12 * Math.max(0.25, gOv.separationFactor),
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          });
+          const mirrorMesh = new THREE.Mesh(mGeo, mMat);
+          mirrorMesh.rotation.y = Math.PI / 2;
+          mirrorMesh.add(
+            new THREE.LineSegments(
+              new THREE.EdgesGeometry(mGeo),
+              new THREE.LineBasicMaterial({ color: 0x38bdf8, opacity: 0.65, transparent: true }),
+            ),
+          );
+          moleculeGroup.add(mirrorMesh);
+        }
+      } else if (mOv?.enabled && !ar?.enabled) {
         const sep = (1 - mOv.superimposeFactor) * 2.4;
         buildMoleculeMeshes(moleculeGroup, mol, {
           renderStyle: style,
@@ -1759,11 +1840,14 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     };
 
     const animateToPlane = (plane: ViewPlanePreset) => {
-      const { molecule: mol, arConfig: ar } = propsRef.current;
+      const { molecule: mol, arConfig: ar, ghostOverlay: gOv } = propsRef.current;
       let maxR = 2.1;
       for (const a of mol.atoms) {
         const r = Math.sqrt(a.x * a.x + a.y * a.y + a.z * a.z);
         if (r > maxR) maxR = r;
+      }
+      if (gOv) {
+        maxR = Math.max(maxR, 3.2);
       }
       const portraitScale = camera.aspect < 1 ? 1 / Math.max(0.68, camera.aspect) : 1;
       const dist = Math.min(24, Math.max(6.4, maxR * 2.95) * portraitScale);
@@ -1786,11 +1870,48 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
       requestRender();
     };
 
+    let isApplyingExternalCamera = false;
+    let userDragging = false;
+
+    const applyExternalCamera = (pose: SyncedCameraPose) => {
+      if (pose.sourceId === propsRef.current.cameraSyncId) return;
+      camAnimActive = false;
+      isApplyingExternalCamera = true;
+      const signX = propsRef.current.mirrorCameraX ? -1 : 1;
+      camera.position.set(pose.position[0] * signX, pose.position[1], pose.position[2]);
+      controls.target.set(pose.target[0] * signX, pose.target[1], pose.target[2]);
+      camera.up.set(pose.up[0] * signX, pose.up[1], pose.up[2]).normalize();
+      isUpdatingControls = true;
+      controls.update();
+      isUpdatingControls = false;
+      isApplyingExternalCamera = false;
+      requestRender();
+    };
+
     controls.addEventListener('change', () => {
       if (!isUpdatingControls) requestRender();
+      if (
+        !isUpdatingControls &&
+        !isApplyingExternalCamera &&
+        !camAnimActive &&
+        userDragging &&
+        callbacksRef.current.onCameraChange
+      ) {
+        const signX = propsRef.current.mirrorCameraX ? -1 : 1;
+        callbacksRef.current.onCameraChange({
+          position: [camera.position.x * signX, camera.position.y, camera.position.z],
+          target: [controls.target.x * signX, controls.target.y, controls.target.z],
+          up: [camera.up.x * signX, camera.up.y, camera.up.z],
+          sourceId: propsRef.current.cameraSyncId,
+        });
+      }
     });
     controls.addEventListener('start', () => {
       camAnimActive = false;
+      userDragging = true;
+    });
+    controls.addEventListener('end', () => {
+      userDragging = false;
     });
 
     const raycaster = new THREE.Raycaster();
@@ -1907,6 +2028,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
       atomMeshes,
       requestRender,
       animateToPlane,
+      applyExternalCamera,
       rebuildScene,
       isSoftwareGl,
     };
@@ -1986,6 +2108,9 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     rulerAtomIds,
     mirrorOverlay?.enabled,
     mirrorOverlay?.superimposeFactor,
+    ghostOverlay?.molecule,
+    ghostOverlay?.separationFactor,
+    ghostOverlay?.showMirrorPlane,
     arConfig?.enabled,
     arConfig?.placed,
     arConfig?.offsetX,
@@ -1996,6 +2121,11 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     arConfig?.orbitalMode,
     arConfig?.repositionMode,
   ]);
+
+  useEffect(() => {
+    if (!cameraSync) return;
+    engineRef.current?.applyExternalCamera(cameraSync);
+  }, [cameraSync]);
 
   useEffect(() => {
     engineRef.current?.animateToPlane(viewPlane);

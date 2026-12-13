@@ -1,19 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { Activity, Atom, Hexagon, ScanLine } from 'lucide-react';
+import { Activity, Atom, Columns2, Hexagon, ScanLine } from 'lucide-react';
 import type { AppModule, Molecule3D, SavedScanRecord } from '../types/chemistry';
 import { LabWorkspace } from './LabWorkspace';
 import { ScannerWorkspace } from './ScannerWorkspace';
 import { MolecularOrbitalVisualizer } from './MolecularOrbitalVisualizer';
 import { CyclohexaneChairWidget } from './CyclohexaneChairWidget';
 import { NewmanStudio } from './NewmanStudio';
+import { StereoCompare3DWorkspace } from './StereoCompare3DWorkspace';
 import { StudioFooter } from './StudioFooter';
 
-export type LabHubTab = 'builder' | 'scan' | 'mo' | 'conformers';
+export type LabHubTab = 'builder' | 'compare' | 'scan' | 'mo' | 'conformers';
 
 interface LabHubWorkspaceProps {
   initialTab?: LabHubTab | null;
   onConsumeInitialTab?: () => void;
   molecule: Molecule3D;
+  savedMolecules?: Molecule3D[];
   onChangeMolecule: (next: Molecule3D, pushHistory?: boolean) => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -33,6 +35,7 @@ export const LabHubWorkspace: React.FC<LabHubWorkspaceProps> = ({
   initialTab,
   onConsumeInitialTab,
   molecule,
+  savedMolecules = [],
   onChangeMolecule,
   onUndo,
   onRedo,
@@ -69,6 +72,7 @@ export const LabHubWorkspace: React.FC<LabHubWorkspaceProps> = ({
     icon: React.ComponentType<{ className?: string }>;
   }> = [
     { id: 'builder', label: '3D Builder & AR', icon: Atom },
+    { id: 'compare', label: 'Side-by-Side 3D', icon: Columns2 },
     { id: 'scan', label: 'AI Photo Scan', icon: ScanLine },
     { id: 'mo', label: 'MO Orbitals (σ/π)', icon: Activity },
     { id: 'conformers', label: 'Chair Flip & Newman', icon: Hexagon },
@@ -144,6 +148,26 @@ export const LabHubWorkspace: React.FC<LabHubWorkspaceProps> = ({
             initialArOpen={initialArOpen}
             onConsumeInitialAr={onConsumeInitialAr}
           />
+        )}
+
+        {activeTab === 'compare' && (
+          <div className="space-y-6 pb-8">
+            <StereoCompare3DWorkspace
+              activeLabMolecule={molecule}
+              savedMolecules={savedMolecules}
+              onOpenInLab={(mol) => {
+                onOpenInLab(mol);
+                setActiveTab('builder');
+              }}
+            />
+            <div className="px-4 sm:px-6 max-w-7xl mx-auto">
+              <StudioFooter
+                onNavigate={onNavigate}
+                onOpenSettings={onOpenSettings}
+                onOpenCommandPalette={onOpenCommandPalette}
+              />
+            </div>
+          </div>
         )}
 
         {activeTab === 'scan' && (

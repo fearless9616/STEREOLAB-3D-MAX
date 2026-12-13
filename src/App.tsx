@@ -52,6 +52,7 @@ import { SettingsAuthModal } from './components/SettingsAuthModal';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
 import { BrandLogo } from './components/BrandLogo';
 import { ThemeSwitcherPopover } from './components/ThemeSwitcherPopover';
+import { FloatingGeminiChat } from './components/FloatingGeminiChat';
 import {
   readSensoryPreferences,
   saveSensoryPreferences,
@@ -89,7 +90,7 @@ class AppErrorBoundary extends Component<
             <button
               type="button"
               onClick={() => this.setState({ error: null })}
-              className="px-4 py-2 rounded-full bg-[#7C5CFF] text-white text-xs font-semibold"
+              className="studio-btn-primary px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer"
             >
               Reload Workspace
             </button>
@@ -385,31 +386,37 @@ export default function App() {
     <AppErrorBoundary>
       <div className="h-[100dvh] w-full max-w-full overflow-hidden flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
         {/* Architectural 3-Zone Top Navigation Bar */}
-        <header className="shrink-0 h-14 sm:h-15 px-3 sm:px-5 lg:px-6 bg-[var(--bg-surface)] border-b border-[var(--border-hairline)] flex items-center justify-between gap-2 sm:gap-4 lg:gap-8 relative z-50 w-full max-w-full">
-          {/* Zone 1: Brand Lockup (Returns to Home Studio) */}
+        <header className="shrink-0 h-14 sm:h-[60px] px-3.5 sm:px-6 lg:px-8 bg-[var(--bg-surface)]/95 backdrop-blur-md border-b border-[var(--border-hairline)] flex items-center justify-between gap-3 sm:gap-6 lg:gap-8 relative z-50 w-full max-w-full">
+          {/* Zone 1: Sculpted Brand Wordmark */}
           <button
             type="button"
             data-testid="nav-home"
             aria-label="StereoLab 3D Home Studio"
             aria-current={activeModule === 'home' ? 'page' : undefined}
             onClick={() => setActiveModule('home')}
-            className="flex items-center gap-2 sm:gap-2.5 text-left min-w-0 shrink group cursor-pointer"
+            className="flex items-center gap-2.5 text-left min-w-0 shrink group cursor-pointer"
           >
             <BrandLogo
-              size="md"
+              size="sm"
               className="group-hover:scale-[1.04] transition-transform duration-150"
             />
-            <span className="font-display text-[15px] sm:text-base font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap truncate">
-              StereoLab 3D
+            <span className="font-editorial text-[18px] sm:text-[19px] font-semibold text-[var(--text-primary)] whitespace-nowrap truncate leading-none">
+              StereoLab{' '}
+              <span
+                className="font-sans text-[12px] font-semibold align-top"
+                style={{ color: 'var(--accent-secondary)' }}
+              >
+                3D
+              </span>
             </span>
           </button>
 
-          {/* Zone 2: Crisp 5-Section Studio Navigation (>= 768px) */}
+          {/* Zone 2: Clean Unboxed Single-Line Navigation Links (>= 768px) */}
           <nav
             aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] shrink-0"
+            className="hidden md:flex items-center gap-6 lg:gap-7 h-full shrink-0"
           >
-            {NAV_ITEMS.map(({ id, label, shortLabel, icon: Icon }) => {
+            {NAV_ITEMS.map(({ id, label, shortLabel }) => {
               const active = activeModule === id;
               return (
                 <button
@@ -418,29 +425,27 @@ export default function App() {
                   data-testid={`nav-${id}`}
                   aria-current={active ? 'page' : undefined}
                   onClick={() => setActiveModule(id)}
-                  style={
+                  className={`relative h-full px-0.5 text-[13px] font-medium flex items-center transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? {
-                          backgroundColor: 'var(--accent-primary)',
-                          color: 'var(--accent-contrast)',
-                        }
-                      : undefined
-                  }
-                  className={`px-3 lg:px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                    active
-                      ? 'shadow-xs'
+                      ? 'text-[var(--text-primary)] font-semibold'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5 shrink-0" />
                   <span className="lg:hidden">{shortLabel}</span>
                   <span className="hidden lg:inline">{label}</span>
+                  <span
+                    aria-hidden="true"
+                    className={`absolute inset-x-0 bottom-0 h-[2px] rounded-full transition-opacity duration-150 ${
+                      active ? 'opacity-100' : 'opacity-0'
+                    }`}
+                    style={{ backgroundColor: 'var(--accent-primary)' }}
+                  />
                 </button>
               );
             })}
           </nav>
 
-          {/* Zone 3: Subtle Audio Toggle + Theme Studio Switcher + Settings & BYOK */}
+          {/* Zone 3: Understated Utility Controls */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
@@ -464,10 +469,10 @@ export default function App() {
                   triggerSensoryFeedback('atomSelect', { element: 'O' });
                 }
               }}
-              className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+              className={`w-8 h-8 sm:w-9 sm:h-9 rounded-lg border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
                 sensoryPrefs.audioEnabled
-                  ? 'bg-[var(--bg-surface-muted)] border-[var(--border-hairline)] text-[var(--text-primary)] hover:border-[var(--accent-primary)]'
-                  : 'bg-[var(--bg-surface-muted)]/60 border-[var(--border-hairline)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  ? 'bg-transparent border-[var(--border-hairline)] text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-muted)]/60'
+                  : 'bg-transparent border-[var(--border-hairline)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               }`}
             >
               {sensoryPrefs.audioEnabled ? (
@@ -490,14 +495,14 @@ export default function App() {
               data-testid="open-settings-btn"
               onClick={() => setSettingsOpen(true)}
               aria-label="Open Settings and Gemini API Key"
-              className="h-9 px-2.5 sm:px-3 rounded-xl bg-[var(--bg-surface-muted)] hover:border-[var(--accent-primary)] border border-[var(--border-hairline)] text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-lg bg-transparent hover:bg-[var(--bg-surface-muted)]/70 hover:border-[var(--border-strong)] border border-[var(--border-hairline)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {user ? (
                 <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-emerald-500 dark:text-[#34D399]" />
               ) : (
                 <Settings
                   className="w-3.5 h-3.5 shrink-0"
-                  style={{ color: 'var(--accent-primary)' }}
+                  style={{ color: 'var(--accent-secondary)' }}
                 />
               )}
               <span className="hidden sm:inline">
@@ -569,7 +574,9 @@ export default function App() {
             <InorganicWorkspace
               initialSubTab={requestedInorganicTab}
               onConsumeInitialSubTab={() => setRequestedInorganicTab(null)}
+              onNavigate={setActiveModule}
               onOpenSettings={() => setSettingsOpen(true)}
+              onOpenCommandPalette={() => setCommandPaletteOpen(true)}
             />
           )}
 
@@ -686,6 +693,13 @@ export default function App() {
           onJumpToLabTab={jumpToLabTab}
           onOpenInLab={handleOpenInLab}
           onSelectTheme={setThemeId}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
+
+        {/* Floating Corner Gemini Quick Chat (Photo + Video Upload) */}
+        <FloatingGeminiChat
+          activeModule={activeModule}
+          activeMolecule={activeMolecule}
           onOpenSettings={() => setSettingsOpen(true)}
         />
       </div>

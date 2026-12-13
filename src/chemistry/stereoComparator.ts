@@ -38,6 +38,12 @@ export interface FischerEvaluation {
   lowestOnHorizontal: boolean;
   /** True IUPAC absolute configuration */
   rsConfig: 'R' | 'S';
+  /** True whether all 4 groups are distinct (stereogenic/chiral centre) */
+  isChiral: boolean;
+  /** Formula of duplicate group if centre is achiral */
+  duplicateFormula: string | null;
+  /** R, S, or Achiral for UI badges & self-test mode */
+  effectiveConfig: 'R' | 'S' | 'Achiral';
   /** Fischer-Rosanoff D/L relative configuration (or 'N/A' if not a D/L reference scaffold) */
   dlConfig: 'D' | 'L' | 'N/A';
   /** Slot of the D/L reference group (-OH / -NH2) if present */
@@ -137,6 +143,27 @@ export interface PolarimeterResult {
   rightHalfShadeBrightness: number;
 }
 
+/** Curated IUPAC CIP substituent library for custom chiral centre building */
+export const FISCHER_SUBSTITUENT_PALETTE: FischerSubstituent[] = [
+  { id: 'i', label: 'Iodo', formula: '-I', cipWeight: 5300, cipReason: 'I (Z=53) — highest atomic number halogen', kind: 'hetero' },
+  { id: 'br', label: 'Bromo', formula: '-Br', cipWeight: 3500, cipReason: 'Br (Z=35) — directly bonded halogen', kind: 'hetero' },
+  { id: 'cl', label: 'Chloro', formula: '-Cl', cipWeight: 1700, cipReason: 'Cl (Z=17) — directly bonded halogen', kind: 'hetero' },
+  { id: 'sh', label: 'Thiol', formula: '-SH', cipWeight: 1600, cipReason: 'S (Z=16) — outranks O, N, and C', kind: 'thiol' },
+  { id: 'f', label: 'Fluoro', formula: '-F', cipWeight: 900, cipReason: 'F (Z=9) — outranks O (Z=8)', kind: 'hetero' },
+  { id: 'oh', label: 'Hydroxyl', formula: '-OH', cipWeight: 800, cipReason: 'O (Z=8) — D/L reference substituent', isDlReference: true, kind: 'hetero' },
+  { id: 'nh2', label: 'Amino', formula: '-NH₂', cipWeight: 700, cipReason: 'N (Z=7) — amino acid D/L reference', isDlReference: true, kind: 'hetero' },
+  { id: 'ch2sh', label: 'Mercaptomethyl', formula: '-CH₂SH', cipWeight: 690, cipReason: 'C bonded to (S,H,H) — outranks -COOH (O,O,O)!', kind: 'thiol' },
+  { id: 'cooh', label: 'Carboxylic acid', formula: '-COOH', cipWeight: 680, cipReason: 'C bonded to (O,O,O) via C=O + C-O', kind: 'carbonyl' },
+  { id: 'cho', label: 'Aldehyde', formula: '-CHO', cipWeight: 660, cipReason: 'C bonded to (O,O,H) via C=O', kind: 'carbonyl' },
+  { id: 'ch2oh', label: 'Hydroxymethyl', formula: '-CH₂OH', cipWeight: 640, cipReason: 'C bonded to (O,H,H)', kind: 'alkyl' },
+  { id: 'ph', label: 'Phenyl', formula: '-C₆H₅', cipWeight: 630, cipReason: 'Aromatic C bonded to (C,C,C)', kind: 'alkyl' },
+  { id: 'vinyl', label: 'Vinyl', formula: '-CH=CH₂', cipWeight: 625, cipReason: 'Alkene C bonded to (C,C,H)', kind: 'alkyl' },
+  { id: 'et', label: 'Ethyl', formula: '-C₂H₅', cipWeight: 615, cipReason: 'C bonded to (C,H,H)', kind: 'alkyl' },
+  { id: 'ch3', label: 'Methyl', formula: '-CH₃', cipWeight: 605, cipReason: 'C bonded to (H,H,H)', kind: 'alkyl' },
+  { id: 'd', label: 'Deuterium', formula: '-D', cipWeight: 102, cipReason: '²H isotope (mass 2) outranks ¹H (mass 1)', kind: 'hydrogen' },
+  { id: 'h', label: 'Hydrogen', formula: '-H', cipWeight: 100, cipReason: '¹H (Z=1, mass 1) — lowest CIP priority', kind: 'hydrogen' },
+];
+
 const SCREEN_COORDS: Record<FischerSlot, { x: number; y: number }> = {
   top: { x: 0, y: -1 },
   right: { x: 1, y: 0 },
@@ -147,9 +174,23 @@ const SCREEN_COORDS: Record<FischerSlot, { x: number; y: number }> = {
 const SLOTS: FischerSlot[] = ['top', 'right', 'bottom', 'left'];
 
 /**
- * Evaluates exact CIP R/S configuration and Fischer-Rosanoff D/L assignment for a Fischer center.
+ * Evaluates exact CIP R/S configuration, chirality status, and Fischer-Rosanoff D/L assignment.
  */
 export function evaluateFischerConfig(center: FischerCenter): FischerEvaluation {
+  // Detect duplicate substituents (achiral centre check — normalize optional leading bond hyphen)
+  const seenFormula = new Map<string, number>();
+  let duplicateFormula: string | null = null;
+  for (const slot of SLOTS) {
+    const raw = center[slot].formula;
+    const norm = raw.replace(/^[-–—]\s*/, '').trim();
+    const count = (seenFormula.get(norm) ?? 0) + 1;
+    seenFormula.set(norm, count);
+    if (count >= 2 && !duplicateFormula) {
+      duplicateFormula = `-${norm}`;
+    }
+  }
+  const isChiral = duplicateFormula === null;
+
   // Sort slots descending by cipWeight -> priority 1 (highest) to 4 (lowest)
   const sorted = [...SLOTS].sort((a, b) => center[b].cipWeight - center[a].cipWeight);
 
@@ -181,13 +222,18 @@ export function evaluateFischerConfig(center: FischerCenter): FischerEvaluation 
       ? 'R'
       : 'S';
 
+  const effectiveConfig: 'R' | 'S' | 'Achiral' = isChiral ? rsConfig : 'Achiral';
+
   // Fischer-Rosanoff D/L rule: reference -OH / -NH2 on right => D, on left => L
   const dlReferenceSlot =
     SLOTS.find((slot) => Boolean(center[slot].isDlReference)) ?? null;
   let dlConfig: 'D' | 'L' | 'N/A' = 'N/A';
   let dlRuleNote = 'Pure CIP scaffold (not a Fischer carbohydrate/amino-acid D/L reference)';
 
-  if (dlReferenceSlot === 'right') {
+  if (!isChiral) {
+    dlConfig = 'N/A';
+    dlRuleNote = `Duplicate ${duplicateFormula} groups create an internal symmetry plane (achiral)`;
+  } else if (dlReferenceSlot === 'right') {
     dlConfig = 'D';
     dlRuleNote = `${center.right.formula} lies on the Right horizontal bond → D-series`;
   } else if (dlReferenceSlot === 'left') {
@@ -200,9 +246,11 @@ export function evaluateFischerConfig(center: FischerCenter): FischerEvaluation 
 
   const dirShort = visualDirection === 'clockwise' ? 'CW' : 'CCW';
   const lowestLabel = center[lowestSlot].formula;
-  const cipRuleNote = lowestOnHorizontal
-    ? `1→2→3 is ${dirShort}; priority ④ (${lowestLabel}) on horizontal wedge → invert to (${rsConfig})`
-    : `1→2→3 is ${dirShort}; priority ④ (${lowestLabel}) on vertical dash → direct (${rsConfig})`;
+  const cipRuleNote = !isChiral
+    ? `Achiral carbon: two identical ${duplicateFormula} groups — no non-superimposable R/S enantiomers`
+    : lowestOnHorizontal
+      ? `1→2→3 is ${dirShort}; priority ④ (${lowestLabel}) on horizontal wedge → invert to (${rsConfig})`
+      : `1→2→3 is ${dirShort}; priority ④ (${lowestLabel}) on vertical dash → direct (${rsConfig})`;
 
   return {
     prioritiesBySlot,
@@ -210,6 +258,9 @@ export function evaluateFischerConfig(center: FischerCenter): FischerEvaluation 
     visualDirection,
     lowestOnHorizontal,
     rsConfig,
+    isChiral,
+    duplicateFormula,
+    effectiveConfig,
     dlConfig,
     dlReferenceSlot,
     cipRuleNote,
@@ -238,6 +289,80 @@ export function swapFischerSlots(
  */
 export function reflectFischerAcrossMirror(center: FischerCenter): FischerCenter {
   return swapFischerSlots(center, 'left', 'right');
+}
+
+/**
+ * Allowed Fischer 180° in-plane rotation (2 swaps: top<->bottom, left<->right) — preserves R/S!
+ */
+export function rotateFischer180(center: FischerCenter): FischerCenter {
+  return {
+    top: center.bottom,
+    bottom: center.top,
+    left: center.right,
+    right: center.left,
+  };
+}
+
+/**
+ * Forbidden Fischer 90° clockwise rotation (3 swaps = odd permutation) — INVERTS R <-> S!
+ */
+export function rotateFischer90CW(center: FischerCenter): FischerCenter {
+  return {
+    top: center.left,
+    right: center.top,
+    bottom: center.right,
+    left: center.bottom,
+  };
+}
+
+/**
+ * Even 3-group cyclic rotation holding `fixedSlot` constant (2 swaps) — preserves R/S!
+ */
+export function cyclicRotateThreeGroups(
+  center: FischerCenter,
+  fixedSlot: FischerSlot = 'top',
+): FischerCenter {
+  const moving = SLOTS.filter((s) => s !== fixedSlot);
+  const [a, b, c] = moving;
+  return {
+    ...center,
+    [a]: center[c],
+    [b]: center[a],
+    [c]: center[b],
+  };
+}
+
+/**
+ * Canonicalizes a Fischer projection by moving priority ④ to the vertical bottom dash
+ * using ONLY even permutations (preserves absolute R/S configuration!).
+ */
+export function canonicalizeLowestToBottom(center: FischerCenter): FischerCenter {
+  const ev = evaluateFischerConfig(center);
+  const lowestSlot = ev.slotByPriority[4];
+  if (lowestSlot === 'bottom') return center;
+  if (lowestSlot === 'top') {
+    return rotateFischer180(center);
+  }
+  // If lowest is on left or right, hold top fixed and cycle the other 3 groups until lowest reaches bottom
+  let next = cyclicRotateThreeGroups(center, 'top');
+  if (evaluateFischerConfig(next).slotByPriority[4] !== 'bottom') {
+    next = cyclicRotateThreeGroups(next, 'top');
+  }
+  return next;
+}
+
+/**
+ * Assigns a custom substituent onto any of the 4 Fischer bonds.
+ */
+export function setFischerSlotSubstituent(
+  center: FischerCenter,
+  slot: FischerSlot,
+  substituent: FischerSubstituent,
+): FischerCenter {
+  return {
+    ...center,
+    [slot]: substituent,
+  };
 }
 
 export function formatOpticalSign(alpha: number): '(+)' | '(−)' | '(0)' {

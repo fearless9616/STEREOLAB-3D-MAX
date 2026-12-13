@@ -25,10 +25,13 @@ import {
   type InorganicException,
   type InorganicFormulaCard,
 } from '../data/jeeInorganic';
+import type { AppModule } from '../types/chemistry';
+import { triggerSensoryFeedback } from '../services/sensoryFeedback';
 import { isByokRequiredError, runAiChemistryTutor } from '../services/geminiClient';
 import { InorganicPeriodicLab } from './InorganicPeriodicLab';
 import { InorganicCalculators } from './InorganicCalculators';
 import { JeeChapterQuizStudio } from './JeeChapterQuizStudio';
+import { StudioFooter } from './StudioFooter';
 import { JEE_INORGANIC_BANK, JEE_INORGANIC_QUIZ_CHAPTERS } from '../data/jeeInorganicBank';
 
 export type InorganicSubTab =
@@ -42,7 +45,9 @@ export type InorganicSubTab =
 interface InorganicWorkspaceProps {
   initialSubTab?: InorganicSubTab | null;
   onConsumeInitialSubTab?: () => void;
+  onNavigate?: (module: AppModule) => void;
   onOpenSettings?: () => void;
+  onOpenCommandPalette?: () => void;
 }
 
 const INORGANIC_MASTERED_KEY = 'stereolab_inorganic_mastered_v1';
@@ -95,7 +100,9 @@ const FORMULA_CATEGORIES: Array<'All' | InorganicFormulaCard['category']> = [
 export const InorganicWorkspace: React.FC<InorganicWorkspaceProps> = ({
   initialSubTab,
   onConsumeInitialSubTab,
+  onNavigate,
   onOpenSettings,
+  onOpenCommandPalette,
 }) => {
   const [subTab, setSubTab] = useState<InorganicSubTab>(initialSubTab ?? 'periodic');
   const [quizDeck, setQuizDeck] = useState<'jee_adv' | 'exceptions_rapid'>('jee_adv');
@@ -262,9 +269,11 @@ export const InorganicWorkspace: React.FC<InorganicWorkspaceProps> = ({
 
   const handleSelectOption = (idx: number) => {
     if (selectedOption !== null) return;
+    const isCorrect = idx === currentQuestion.correctIndex;
+    triggerSensoryFeedback(isCorrect ? 'quizCorrect' : 'quizIncorrect');
     setSelectedOption(idx);
     setQuizAnsweredCount((c) => c + 1);
-    if (idx === currentQuestion.correctIndex) {
+    if (isCorrect) {
       setQuizCorrectCount((c) => c + 1);
       setQuizStreak((s) => s + 1);
     } else {
@@ -291,14 +300,14 @@ export const InorganicWorkspace: React.FC<InorganicWorkspaceProps> = ({
         {/* Top Workspace Header */}
         <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div className="space-y-1">
-            <p className="text-xs font-semibold text-[#6D4AFF] dark:text-[#38BDF8]">
-              JEE Main & Advanced · Inorganic Master Studio
+            <p className="text-xs font-semibold" style={{ color: 'var(--accent-primary)' }}>
+              JEE Main &amp; Advanced · Inorganic Master Studio
             </p>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
-              Inorganic Chemistry, Periodic Trends & Exceptions
+            <h1 className="font-editorial text-2xl sm:text-[28px] font-semibold text-[var(--text-primary)] leading-tight">
+              Inorganic Chemistry, Periodic Trends &amp; Exceptions
             </h1>
             <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
-              118-element heatmap periodic table · 11 Class 11 & 12 chapters · 24 exceptions vault · live CFT, VSEPR, Slater & Salt Analysis lab.
+              118-element heatmap periodic table · 11 Class 11 &amp; 12 chapters · 24 exceptions vault · live CFT, VSEPR, Slater &amp; Salt Analysis lab.
             </p>
           </div>
 
@@ -314,8 +323,11 @@ export const InorganicWorkspace: React.FC<InorganicWorkspaceProps> = ({
             </div>
             <div className="w-24 h-2 rounded-full bg-[var(--bg-surface-muted)] overflow-hidden">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-[#7C5CFF] to-[#38BDF8] transition-all duration-300"
-                style={{ width: `${Math.max(4, masteryPct)}%` }}
+                className="h-full rounded-full transition-all duration-300"
+                style={{
+                  width: `${Math.max(4, masteryPct)}%`,
+                  backgroundColor: 'var(--accent-primary)',
+                }}
               />
             </div>
           </div>
@@ -323,6 +335,7 @@ export const InorganicWorkspace: React.FC<InorganicWorkspaceProps> = ({
 
         {/* Sub-Navigation Segmented Bar */}
         <nav
+          role="tablist"
           aria-label="Inorganic studio sections"
           className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1"
         >
@@ -331,15 +344,27 @@ export const InorganicWorkspace: React.FC<InorganicWorkspaceProps> = ({
             return (
               <button
                 key={id}
+                role="tab"
+                aria-selected={active}
+                data-testid={`inorganic-tab-${id}`}
                 type="button"
                 onClick={() => setSubTab(id)}
-                className={`px-3.5 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 border ${
+                style={
                   active
-                    ? 'bg-[#7C5CFF] text-white border-[#7C5CFF] shadow-sm'
+                    ? {
+                        backgroundColor: 'var(--accent-primary)',
+                        color: 'var(--accent-contrast)',
+                        borderColor: 'var(--accent-primary)',
+                      }
+                    : undefined
+                }
+                className={`h-9 px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 border cursor-pointer ${
+                  active
+                    ? 'shadow-xs'
                     : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-hairline)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
+                <Icon className="w-3.5 h-3.5 shrink-0" />
                 <span>{label}</span>
               </button>
             );
@@ -948,7 +973,7 @@ export const InorganicWorkspace: React.FC<InorganicWorkspaceProps> = ({
                   <button
                     type="button"
                     onClick={handleNextQuestion}
-                    className="px-5 py-2.5 rounded-full bg-[#7C5CFF] hover:bg-[#6B48FF] text-white text-xs font-semibold transition-colors"
+                    className="studio-btn-primary px-5 py-2.5 rounded-xl text-xs font-semibold cursor-pointer"
                   >
                     Next Question →
                   </button>
@@ -958,6 +983,14 @@ export const InorganicWorkspace: React.FC<InorganicWorkspaceProps> = ({
               </section>
             )}
           </div>
+        )}
+
+        {onNavigate && onOpenSettings && onOpenCommandPalette && (
+          <StudioFooter
+            onNavigate={onNavigate}
+            onOpenSettings={onOpenSettings}
+            onOpenCommandPalette={onOpenCommandPalette}
+          />
         )}
       </div>
     </div>

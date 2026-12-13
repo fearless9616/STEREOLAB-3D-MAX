@@ -145,7 +145,7 @@ export const PhysicalWorkspace: React.FC<PhysicalWorkspaceProps> = ({
       <div className="shrink-0 bg-[var(--bg-surface)] border-b border-[var(--border-hairline)] px-4 sm:px-6 py-3.5 space-y-3">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-0.5 min-w-0">
-            <h1 className="font-display text-lg sm:text-xl font-bold text-[var(--text-primary)] tracking-tight">
+            <h1 className="font-editorial text-xl sm:text-2xl font-semibold text-[var(--text-primary)]">
               Physical Chemistry Studio
             </h1>
             <p className="text-xs text-[var(--text-secondary)]">
@@ -179,6 +179,7 @@ export const PhysicalWorkspace: React.FC<PhysicalWorkspaceProps> = ({
                 key={id}
                 role="tab"
                 aria-selected={active}
+                data-testid={`physical-tab-${id}`}
                 type="button"
                 onClick={() => setSubTab(id)}
                 style={

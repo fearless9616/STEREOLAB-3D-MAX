@@ -21,6 +21,10 @@ import type { QuizHubTab } from './QuizHubWorkspace';
 import type { LabHubTab } from './LabHubWorkspace';
 import { STARTER_PRESETS } from '../chemistry/presets';
 import { STUDIO_THEMES, type StudioThemeId } from '../theme/studioThemes';
+import { JEE_NAME_REACTION_FLASHCARDS } from '../data/jeeNameReactionFlashcards';
+import { JEE_ORGANIC_BANK, JEE_ORGANIC_QUIZ_CHAPTERS } from '../data/jeeOrganicBank';
+import { JEE_INORGANIC_BANK, JEE_INORGANIC_QUIZ_CHAPTERS } from '../data/jeeInorganicBank';
+import { JEE_PHYSICAL_BANK, JEE_PHYSICAL_QUIZ_CHAPTERS } from '../data/jeePhysicalBank';
 
 interface CommandPaletteModalProps {
   open: boolean;
@@ -75,36 +79,43 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   }, [open, onClose]);
 
   const items = useMemo<PaletteItem[]>(() => {
+    const totalChapters =
+      JEE_ORGANIC_QUIZ_CHAPTERS.length +
+      JEE_INORGANIC_QUIZ_CHAPTERS.length +
+      JEE_PHYSICAL_QUIZ_CHAPTERS.length;
+    const totalQuestions =
+      JEE_ORGANIC_BANK.length + JEE_INORGANIC_BANK.length + JEE_PHYSICAL_BANK.length;
+
     const core: PaletteItem[] = [
       {
         id: 'quiz-grand-mock',
-        label: 'Full-Syllabus JEE Grand Mock (All 36 Chapters · 226 PDF Qs)',
+        label: `Full-Syllabus JEE Grand Mock (All ${totalChapters} Chapters · ${totalQuestions} Qs)`,
         category: 'Quizzes',
-        keywords: 'grand mock full syllabus organic inorganic physical quiz 226 exam cbt',
+        keywords: 'grand mock full syllabus organic inorganic physical quiz exam cbt',
         icon: Trophy,
         run: () => onJumpToQuizTab('grand-mock'),
       },
       {
         id: 'quiz-organic',
-        label: 'Organic Chapterwise JEE Quiz (13 Chapters · 88 PDF Qs)',
+        label: `Organic Chapterwise JEE Quiz (${JEE_ORGANIC_QUIZ_CHAPTERS.length} Chapters · ${JEE_ORGANIC_BANK.length} Qs)`,
         category: 'Quizzes',
-        keywords: 'organic quiz goc isomerism haloalkanes aldehydes amines pdf',
+        keywords: 'organic quiz goc isomerism haloalkanes aldehydes amines',
         icon: Trophy,
         run: () => onJumpToQuizTab('organic'),
       },
       {
         id: 'quiz-inorganic',
-        label: 'Inorganic Chapterwise JEE Quiz (12 Chapters · 81 PDF Qs)',
+        label: `Inorganic Chapterwise JEE Quiz (${JEE_INORGANIC_QUIZ_CHAPTERS.length} Chapters · ${JEE_INORGANIC_BANK.length} Qs)`,
         category: 'Quizzes',
-        keywords: 'inorganic quiz periodic bonding coordination p-block d-block pdf',
+        keywords: 'inorganic quiz periodic bonding coordination p-block d-block',
         icon: Trophy,
         run: () => onJumpToQuizTab('inorganic'),
       },
       {
         id: 'quiz-physical',
-        label: 'Physical Chapterwise JEE Quiz (11 Chapters · 57 PDF Qs)',
+        label: `Physical Chapterwise JEE Quiz (${JEE_PHYSICAL_QUIZ_CHAPTERS.length} Chapters · ${JEE_PHYSICAL_BANK.length} Qs)`,
         category: 'Quizzes',
-        keywords: 'physical chemistry quiz mole atomic thermodynamics equilibrium kinetics electrochemistry pdf',
+        keywords: 'physical chemistry quiz mole atomic thermodynamics equilibrium kinetics electrochemistry',
         icon: Trophy,
         run: () => onJumpToQuizTab('physical'),
       },
@@ -143,10 +154,10 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       },
       {
         id: 'org-name-rxn-flashcards',
-        label: 'JEE Adv Organic Name Reactions & Stereo Flashcards (28 SRS)',
+        label: `JEE Adv Organic Name Reactions & Mechanism Flashcards (${JEE_NAME_REACTION_FLASHCARDS.length} SRS)`,
         category: 'Organic',
         keywords:
-          'flashcards name reactions stereochemistry walden inversion retention syn anti beckmann ngp srs',
+          'flashcards name reactions mechanisms breakdown curved arrow rds intermediate cannizzaro benzyne reimer tiemann beckmann ngp srs',
         icon: Layers,
         run: () => onJumpToOrganicTab('flashcards'),
       },

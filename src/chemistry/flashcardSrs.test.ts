@@ -4,9 +4,14 @@ import {
   JEE_NAME_REACTION_FLASHCARDS,
   STEREO_OUTCOME_CATEGORIES,
 } from '../data/jeeNameReactionFlashcards';
+import {
+  JEE_MECHANISM_BREAKDOWNS,
+  MECHANISM_FAMILIES,
+} from '../data/jeeMechanismBreakdowns';
 import { ALL_PRESET_MAP } from './presets';
 import {
   computeDeckStats,
+  computeMechanismProfilePoints,
   filterAndOrderDeck,
   formatIntervalLabel,
   isCardDue,
@@ -196,4 +201,109 @@ test('shuffleCards preserves all elements without mutating source array', () => 
   assert.deepEqual(source, [1, 2, 3, 4, 5]);
   assert.equal(shuffled.length, source.length);
   assert.deepEqual([...shuffled].sort((a, b) => a - b), source);
+});
+
+test('every JEE name reaction card has a complete mechanism breakdown, single RDS, and valid mechanism quiz', () => {
+  assert.ok(
+    JEE_NAME_REACTION_FLASHCARDS.length >= 32,
+    `Expected at least 32 cards, got ${JEE_NAME_REACTION_FLASHCARDS.length}`,
+  );
+  const validFamilies = new Set<string>(MECHANISM_FAMILIES);
+
+  for (const card of JEE_NAME_REACTION_FLASHCARDS) {
+    const mech = JEE_MECHANISM_BREAKDOWNS[card.id];
+    assert.ok(mech, `Missing mechanism breakdown for card "${card.id}"`);
+    assert.ok(
+      validFamilies.has(mech.mechanismFamily),
+      `Invalid mechanismFamily "${mech.mechanismFamily}" on ${card.id}`,
+    );
+    assert.ok(mech.keyIntermediate.trim().length > 4, `Missing keyIntermediate on ${card.id}`);
+    assert.ok(mech.rateLaw.trim().length > 4, `Missing rateLaw on ${card.id}`);
+    assert.ok(mech.steps.length >= 3, `Expected >= 3 mechanism steps on ${card.id}`);
+
+    const rdsCount = mech.steps.filter((s) => s.isRds).length;
+    assert.equal(rdsCount, 1, `Expected exactly 1 RDS step on ${card.id}, got ${rdsCount}`);
+
+    mech.steps.forEach((step, idx) => {
+      assert.equal(step.stepNumber, idx + 1, `Non-sequential stepNumber on ${card.id}`);
+      assert.ok(step.title.trim().length > 3);
+      assert.ok(step.arrowPush.trim().length > 5);
+      assert.ok(step.species.trim().length > 2);
+      assert.ok(step.energyLevel >= 0 && step.energyLevel <= 100);
+    });
+
+    assert.equal(mech.mechanismQuiz.choices.length, 4);
+    assert.ok(mech.mechanismQuiz.correctIndex >= 0 && mech.mechanismQuiz.correctIndex <= 3);
+    assert.ok(mech.mechanismQuiz.explanation.trim().length > 10);
+  }
+});
+
+test('filterAndOrderDeck filters by mechanismFamily and matches intermediate/mechanism keywords', () => {
+  const rearrangements = filterAndOrderDeck(
+    JEE_NAME_REACTION_FLASHCARDS,
+    {},
+    {
+      mode: 'all',
+      stereoOutcome: 'All',
+      mechanismFamily: '1,2-Rearrangement',
+      classLevel: 'All',
+      searchQuery: '',
+    },
+    NOW,
+  );
+  assert.ok(rearrangements.length >= 5);
+  assert.ok(
+    rearrangements.every(
+      (c) => JEE_MECHANISM_BREAKDOWNS[c.id]?.mechanismFamily === '1,2-Rearrangement',
+    ),
+  );
+
+  const benzyneHits = filterAndOrderDeck(
+    JEE_NAME_REACTION_FLASHCARDS,
+    {},
+    {
+      mode: 'all',
+      stereoOutcome: 'All',
+      mechanismFamily: 'All',
+      classLevel: 'All',
+      searchQuery: 'benzyne',
+    },
+    NOW,
+  );
+  assert.equal(benzyneHits.length, 1);
+  assert.equal(benzyneHits[0].id, 'nrx-benzyne-cine');
+
+  const criegeeHits = filterAndOrderDeck(
+    JEE_NAME_REACTION_FLASHCARDS,
+    {},
+    {
+      mode: 'all',
+      stereoOutcome: 'All',
+      mechanismFamily: 'All',
+      classLevel: 'All',
+      searchQuery: 'criegee',
+    },
+    NOW,
+  );
+  assert.equal(criegeeHits.length, 1);
+  assert.equal(criegeeHits[0].id, 'nrx-baeyer-villiger');
+});
+
+test('computeMechanismProfilePoints generates monotonically increasing finite coordinates and valid SVG paths', () => {
+  const sampleMech = JEE_MECHANISM_BREAKDOWNS['nrx-hofmann-bromamide'];
+  const profile = computeMechanismProfilePoints(sampleMech.steps, 460, 128);
+
+  assert.equal(profile.nodes.length, sampleMech.steps.length);
+  assert.ok(profile.pathD.startsWith('M '));
+  assert.ok(profile.areaD.endsWith(' Z'));
+  assert.ok(profile.nodes.some((n) => n.isRds));
+
+  let prevX = profile.reactantPoint.x;
+  for (const node of profile.nodes) {
+    assert.ok(Number.isFinite(node.x) && Number.isFinite(node.y));
+    assert.ok(node.x > prevX, 'Mechanism node X coordinates must increase monotonically');
+    assert.ok(node.y >= 0 && node.y <= profile.height);
+    prevX = node.x;
+  }
+  assert.ok(profile.productPoint.x > prevX);
 });

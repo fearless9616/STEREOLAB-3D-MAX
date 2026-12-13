@@ -2,21 +2,33 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   ArrowUpRight,
+  CheckCircle2,
   Compass,
   Eye,
   FlipHorizontal2,
+  HelpCircle,
+  RefreshCw,
   RotateCcw,
+  RotateCw,
+  Shuffle,
   SlidersHorizontal,
   Target,
+  XCircle,
 } from 'lucide-react';
 import type { Molecule3D } from '../types/chemistry';
 import { ALL_PRESET_MAP } from '../chemistry/presets';
 import {
+  FISCHER_SUBSTITUENT_PALETTE,
   STEREO_PAIR_PRESETS,
+  canonicalizeLowestToBottom,
   compareStereoPair,
   computePolarimeterSimulation,
+  cyclicRotateThreeGroups,
   evaluateFischerConfig,
   reflectFischerAcrossMirror,
+  rotateFischer180,
+  rotateFischer90CW,
+  setFischerSlotSubstituent,
   swapFischerSlots,
   type FischerCenter,
   type FischerEvaluation,
@@ -56,6 +68,7 @@ interface FischerDiagramSvgProps {
   evaluation: FischerEvaluation;
   projectionMode: 'fischer' | 'wedge';
   showCip: boolean;
+  hideAnswers?: boolean;
   isMeso?: boolean;
   sideLabel: string;
 }
@@ -65,6 +78,7 @@ const FischerDiagramSvg: React.FC<FischerDiagramSvgProps> = ({
   evaluation,
   projectionMode,
   showCip,
+  hideAnswers = false,
   isMeso = false,
   sideLabel,
 }) => {
@@ -92,13 +106,19 @@ const FischerDiagramSvg: React.FC<FischerDiagramSvgProps> = ({
     ? `${arrowTipX},${arrowTipY} ${arrowTipX - 6},${arrowTipY + 8} ${arrowTipX + 6},${arrowTipY + 6}`
     : `${arrowTipX},${arrowTipY} ${arrowTipX + 6},${arrowTipY + 8} ${arrowTipX - 6},${arrowTipY + 6}`;
 
-  const accentStroke = evaluation.rsConfig === 'R' ? 'var(--accent-primary)' : 'var(--accent-secondary)';
+  const accentStroke = !evaluation.isChiral
+    ? '#F59E0B'
+    : evaluation.rsConfig === 'R'
+      ? 'var(--accent-primary)'
+      : 'var(--accent-secondary)';
+
+  const effectiveShowCip = showCip && !hideAnswers && evaluation.isChiral;
 
   return (
     <svg
       viewBox="0 0 320 246"
       role="img"
-      aria-label={`${sideLabel} ${projectionMode === 'fischer' ? 'Fischer' : 'Wedge-Dash'} projection (${evaluation.rsConfig}, ${evaluation.dlConfig})`}
+      aria-label={`${sideLabel} ${projectionMode === 'fischer' ? 'Fischer' : 'Wedge-Dash'} projection (${evaluation.effectiveConfig}, ${evaluation.dlConfig})`}
       className="w-full h-56 rounded-xl bg-[var(--bg-surface-muted)]/75 border border-[var(--border-hairline)] select-none"
     >
       {/* Subtle blueprint reticle */}
@@ -234,7 +254,7 @@ const FischerDiagramSvg: React.FC<FischerDiagramSvgProps> = ({
       )}
 
       {/* CIP 1 -> 2 -> 3 Curved Direction Indicator */}
-      {showCip && (
+      {effectiveShowCip && (
         <g>
           <path
             d={arcPath}
@@ -248,7 +268,7 @@ const FischerDiagramSvg: React.FC<FischerDiagramSvgProps> = ({
         </g>
       )}
 
-      {/* Central Chiral Carbon Node */}
+      {/* Central Carbon Node (C* when chiral, C when achiral) */}
       <circle
         cx={cx}
         cy={cy}
@@ -265,7 +285,7 @@ const FischerDiagramSvg: React.FC<FischerDiagramSvgProps> = ({
         fill="var(--text-primary)"
         className="font-mono-tabular font-bold"
       >
-        C*
+        {evaluation.isChiral ? 'C*' : 'C'}
       </text>
 
       {/* Four Substituents + Optional CIP Priority Numbers */}
@@ -286,7 +306,7 @@ const FischerDiagramSvg: React.FC<FischerDiagramSvgProps> = ({
             >
               {sub.formula}
             </text>
-            {isDlRef && (slot === 'left' || slot === 'right') && (
+            {!hideAnswers && evaluation.isChiral && isDlRef && (slot === 'left' || slot === 'right') && (
               <text
                 x={pos.x}
                 y={pos.y + 18}
@@ -297,7 +317,7 @@ const FischerDiagramSvg: React.FC<FischerDiagramSvgProps> = ({
                 {slot === 'right' ? 'Right → D' : 'Left → L'}
               </text>
             )}
-            {showCip && (
+            {effectiveShowCip && (
               <text
                 x={pos.badgeX}
                 y={pos.badgeY}
@@ -313,7 +333,7 @@ const FischerDiagramSvg: React.FC<FischerDiagramSvgProps> = ({
         );
       })}
 
-      {/* Bottom Legend Footnote inside SVG (strict non-overlapping left/right anchors) */}
+      {/* Bottom Legend Footnote inside SVG */}
       <text
         x="12"
         y="236"
@@ -335,7 +355,13 @@ const FischerDiagramSvg: React.FC<FischerDiagramSvgProps> = ({
         fill={accentStroke}
         className="font-mono-tabular font-bold"
       >
-        {isCw ? '1→2→3 CW' : '1→2→3 CCW'}
+        {hideAnswers
+          ? 'Self-Test Active'
+          : !evaluation.isChiral
+            ? `Achiral (${evaluation.duplicateFormula})`
+            : isCw
+              ? '1→2→3 CW'
+              : '1→2→3 CCW'}
       </text>
     </svg>
   );
@@ -354,6 +380,13 @@ export const StereoComparatorPolarimeter: React.FC<StereoComparatorPolarimeterPr
   const [rightCenter, setRightCenter] = useState<FischerCenter>(activePreset.rightCenter);
   const [projectionMode, setProjectionMode] = useState<'fischer' | 'wedge'>('fischer');
   const [showCip, setShowCip] = useState<boolean>(true);
+  const [editingSide, setEditingSide] = useState<'left' | 'right' | null>(null);
+  const [opNotice, setOpNotice] = useState<string | null>(null);
+
+  // Self-Test Quiz Mode ("Hide R/S & Guess")
+  const [selfTestMode, setSelfTestMode] = useState<boolean>(false);
+  const [selfTestGuess, setSelfTestGuess] = useState<'R' | 'S' | 'Achiral' | null>(null);
+  const [selfTestStreak, setSelfTestStreak] = useState<number>(0);
 
   // Polarimeter Instrument State
   const [leftFractionPct, setLeftFractionPct] = useState<number>(100);
@@ -366,13 +399,75 @@ export const StereoComparatorPolarimeter: React.FC<StereoComparatorPolarimeterPr
     setLeftCenter(next.leftCenter);
     setRightCenter(next.rightCenter);
     setLeftFractionPct(100);
-    // Pre-align analyzer slightly off or at zero so user can observe & calibrate
     setAnalyzerAngleDeg(0);
+    setSelfTestGuess(null);
+    setOpNotice(null);
   };
 
   const resetPair = () => {
     setLeftCenter(activePreset.leftCenter);
     setRightCenter(activePreset.rightCenter);
+    setSelfTestGuess(null);
+    setOpNotice('Reset both centres to preset stereoisomers.');
+  };
+
+  const generateRandomChiralCenter = (allowAchiral = false) => {
+    const pool = [...FISCHER_SUBSTITUENT_PALETTE];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    const chosen = pool.slice(0, 4);
+    if (allowAchiral && Math.random() < 0.25) {
+      chosen[3] = chosen[1];
+    }
+    const nextLeft: FischerCenter = {
+      top: chosen[0],
+      right: chosen[1],
+      bottom: chosen[2],
+      left: chosen[3],
+    };
+    setLeftCenter(nextLeft);
+    setRightCenter(reflectFischerAcrossMirror(nextLeft));
+    setSelfTestGuess(null);
+    setOpNotice('Generated custom stereocentre on Isomer A and its mirror image on Isomer B.');
+    triggerSensoryFeedback('stereoFlip');
+  };
+
+  const handleSlotChange = (side: 'left' | 'right', slot: FischerSlot, subId: string) => {
+    const sub = FISCHER_SUBSTITUENT_PALETTE.find((s) => s.id === subId);
+    if (!sub) return;
+    if (side === 'left') {
+      setLeftCenter((c) => setFischerSlotSubstituent(c, slot, sub));
+      setSelfTestGuess(null);
+    } else {
+      setRightCenter((c) => setFischerSlotSubstituent(c, slot, sub));
+    }
+    setOpNotice(`Assigned ${sub.formula} (${sub.label}) to ${side === 'left' ? 'Isomer A' : 'Isomer B'} ${slot} bond.`);
+    triggerSensoryFeedback('atomSelect', { element: 'C' });
+  };
+
+  const applyFischerOp = (
+    side: 'left' | 'right',
+    op: 'rot180' | 'rot90' | 'cycle3' | 'canonicalize',
+  ) => {
+    const setter = side === 'left' ? setLeftCenter : setRightCenter;
+    const label = side === 'left' ? 'Isomer A' : 'Isomer B';
+    if (op === 'rot180') {
+      setter((c) => rotateFischer180(c));
+      setOpNotice(`${label}: 180° in-plane rotation (2 even swaps) — absolute (R/S) preserved.`);
+    } else if (op === 'rot90') {
+      setter((c) => rotateFischer90CW(c));
+      setOpNotice(`${label}: 90° rotation (3 odd swaps) — INVERTED R ↔ S! Forbidden Fischer move.`);
+    } else if (op === 'cycle3') {
+      setter((c) => cyclicRotateThreeGroups(c, 'top'));
+      setOpNotice(`${label}: 3-group cyclic permutation holding Top fixed (even) — (R/S) preserved.`);
+    } else {
+      setter((c) => canonicalizeLowestToBottom(c));
+      setOpNotice(`${label}: Moved priority ④ to bottom vertical dash via even moves — read 1→2→3 directly!`);
+    }
+    if (side === 'left') setSelfTestGuess(null);
+    triggerSensoryFeedback('stereoFlip');
   };
 
   const leftEval = useMemo(() => evaluateFischerConfig(leftCenter), [leftCenter]);
@@ -456,11 +551,11 @@ export const StereoComparatorPolarimeter: React.FC<StereoComparatorPolarimeterPr
             <span aria-hidden="true">·</span>
             <span>CIP (R/S) vs Fischer (D/L) vs Polarimetry (+/−)</span>
           </div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--text-primary)]">
+          <h1 className="font-editorial text-2xl sm:text-3xl font-semibold text-[var(--text-primary)] tracking-[-0.02em]">
             R/S &amp; D/L Configuration Comparator
           </h1>
           <p className="text-xs sm:text-sm text-[var(--text-secondary)] max-w-3xl">
-            Inspect mirror-image stereoisomers side by side, test odd/even Fischer group swaps in real time, and measure optical rotation through a live sodium-D polarimeter.
+            Build custom chiral centres, test allowed vs forbidden Fischer rotations, detect achiral duplicates, and measure live sodium-D polarimetry.
           </p>
         </div>
 
@@ -508,6 +603,33 @@ export const StereoComparatorPolarimeter: React.FC<StereoComparatorPolarimeterPr
           >
             <Eye className="w-3.5 h-3.5 shrink-0" />
             <span>CIP ①②③④: {showCip ? 'On' : 'Off'}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="toggle-selftest-btn"
+            onClick={() => {
+              setSelfTestMode((v) => !v);
+              setSelfTestGuess(null);
+            }}
+            className={`h-9 px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              selfTestMode
+                ? 'border-amber-500 bg-amber-500/15 text-amber-700 dark:text-[#FBBF24]'
+                : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <HelpCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>Self-Test: {selfTestMode ? 'On' : 'Off'}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="random-chiral-btn"
+            onClick={() => generateRandomChiralCenter(selfTestMode)}
+            className="h-9 px-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+          >
+            <Shuffle className="w-3.5 h-3.5 shrink-0" />
+            <span>Random Centre</span>
           </button>
 
           <button
@@ -623,6 +745,24 @@ export const StereoComparatorPolarimeter: React.FC<StereoComparatorPolarimeterPr
           </button>
         </div>
 
+        {/* Live Operation Rule Banner (announces swap parity / rotation validity) */}
+        {opNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="px-4 py-2 rounded-xl bg-[var(--accent-soft)]/70 border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] flex items-center justify-between gap-2"
+          >
+            <span>{opNotice}</span>
+            <button
+              type="button"
+              onClick={() => setOpNotice(null)}
+              className="text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {/* Left Isomer A | Mirror Divider | Right Isomer B */}
         <div className="grid grid-cols-1 lg:grid-cols-11 gap-4 items-stretch">
           {/* LEFT ISOMER A */}
@@ -638,21 +778,36 @@ export const StereoComparatorPolarimeter: React.FC<StereoComparatorPolarimeterPr
                     ? ` · ${activePreset.leftSecondaryCenterNote}`
                     : ''}
                 </p>
-                <h2 className="font-display text-base sm:text-lg font-bold text-[var(--text-primary)] truncate">
+                <h2 className="font-editorial text-lg font-semibold text-[var(--text-primary)] truncate">
                   {activePreset.leftName}
                 </h2>
               </div>
-              {left3dPreset && onOpenInLab && (
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => onOpenInLab(left3dPreset)}
-                  className="h-8 px-2.5 rounded-lg bg-[var(--accent-soft)] text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-                  style={{ color: 'var(--accent-primary)' }}
+                  data-testid="edit-left-groups-btn"
+                  onClick={() => setEditingSide((s) => (s === 'left' ? null : 'left'))}
+                  className={`h-8 px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors ${
+                    editingSide === 'left'
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--text-primary)]'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
                 >
-                  <span>3D View</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>Edit Groups</span>
                 </button>
-              )}
+                {left3dPreset && onOpenInLab && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenInLab(left3dPreset)}
+                    className="h-8 px-2.5 rounded-lg bg-[var(--accent-soft)] text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                    style={{ color: 'var(--accent-primary)' }}
+                  >
+                    <span>3D View</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
 
             <FischerDiagramSvg
@@ -660,80 +815,272 @@ export const StereoComparatorPolarimeter: React.FC<StereoComparatorPolarimeterPr
               evaluation={leftEval}
               projectionMode={projectionMode}
               showCip={showCip}
+              hideAnswers={selfTestMode && selfTestGuess === null}
               isMeso={activePreset.leftIsMeso}
               sideLabel="Left Isomer A"
             />
 
-            {/* 3-System Configuration Readout (CIP R/S | Fischer D/L | Optical [α]) */}
-            <div className="grid grid-cols-3 divide-x divide-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface-muted)]/75 border border-[var(--border-hairline)]">
-              <div className="p-2.5 text-center">
-                <p className="text-[11px] text-[var(--text-muted)]">CIP Absolute</p>
-                <p
-                  data-testid="left-rs-value"
-                  className="font-mono-tabular text-lg font-bold"
+            {/* Custom Chiral Centre Group Editor (Isomer A) */}
+            {editingSide === 'left' && (
+              <div
+                data-testid="left-group-editor"
+                className="p-3 rounded-xl bg-[var(--bg-surface-muted)]/90 border border-[var(--border-hairline)] space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[var(--text-primary)]">
+                    Assign Custom Substituents (Isomer A)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLeftCenter((c) => ({ ...c, bottom: c.top }));
+                      setOpNotice('Duplicated Top group onto Bottom bond — centre is now Achiral!');
+                      triggerSensoryFeedback('stereoFlip');
+                    }}
+                    className="text-[11px] font-semibold text-amber-600 dark:text-[#FBBF24] hover:underline cursor-pointer"
+                  >
+                    Make Achiral Demo
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      ['top', 'Top (Dash)'],
+                      ['bottom', 'Bottom (Dash)'],
+                      ['left', 'Left (Wedge)'],
+                      ['right', 'Right (Wedge)'],
+                    ] as const
+                  ).map(([slot, slotLbl]) => (
+                    <label key={slot} className="block space-y-1">
+                      <span className="text-[11px] text-[var(--text-muted)] block">{slotLbl}</span>
+                      <select
+                        aria-label={`Isomer A ${slotLbl} substituent`}
+                        value={
+                          FISCHER_SUBSTITUENT_PALETTE.find(
+                            (p) =>
+                              p.id === leftCenter[slot].id ||
+                              p.formula.replace(/^[-–—]/, '') ===
+                                leftCenter[slot].formula.replace(/^[-–—]/, ''),
+                          )?.id ?? ''
+                        }
+                        onChange={(e) => handleSlotChange('left', slot, e.target.value)}
+                        className="w-full h-8 px-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-xs font-mono-tabular text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+                      >
+                        <option value="" disabled>
+                          {leftCenter[slot].formula} (Preset)
+                        </option>
+                        {FISCHER_SUBSTITUENT_PALETTE.map((sub) => (
+                          <option key={sub.id} value={sub.id}>
+                            {sub.formula} — {sub.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Self-Test Interactive Quiz Box when Self-Test Mode is Active */}
+            {selfTestMode ? (
+              <div
+                data-testid="selftest-box"
+                className="p-3.5 rounded-xl bg-[var(--bg-surface-muted)]/85 border border-[var(--border-hairline)] space-y-2.5"
+              >
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-[var(--text-primary)]">
+                    Assign Isomer A configuration:
+                  </span>
+                  <span className="font-mono-tabular text-[var(--text-muted)]">
+                    Streak: <strong className="text-[var(--text-primary)]">{selfTestStreak}</strong>
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['R', 'S', 'Achiral'] as const).map((choice) => {
+                    const isPicked = selfTestGuess === choice;
+                    const isCorrect = choice === leftEval.effectiveConfig;
+                    const revealed = selfTestGuess !== null;
+                    return (
+                      <button
+                        key={choice}
+                        type="button"
+                        data-testid={`selftest-guess-${choice}`}
+                        onClick={() => {
+                          setSelfTestGuess(choice);
+                          if (choice === leftEval.effectiveConfig) {
+                            setSelfTestStreak((s) => s + 1);
+                            triggerSensoryFeedback('quizCorrect');
+                          } else {
+                            setSelfTestStreak(0);
+                            triggerSensoryFeedback('quizIncorrect');
+                          }
+                        }}
+                        className={`h-9 rounded-lg border text-xs font-mono-tabular font-bold transition-colors cursor-pointer ${
+                          revealed && isCorrect
+                            ? 'bg-emerald-500/15 border-emerald-500 text-emerald-700 dark:text-[#34D399]'
+                            : revealed && isPicked && !isCorrect
+                              ? 'bg-rose-500/15 border-rose-500 text-rose-600 dark:text-[#FB7185]'
+                              : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--text-primary)] hover:border-[var(--accent-primary)]'
+                        }`}
+                      >
+                        {choice === 'Achiral' ? 'Achiral' : `(${choice})`}
+                      </button>
+                    );
+                  })}
+                </div>
+                {selfTestGuess !== null && (
+                  <div className="flex items-center justify-between gap-2 pt-1 text-xs">
+                    <span
+                      className={`flex items-center gap-1.5 font-semibold ${
+                        selfTestGuess === leftEval.effectiveConfig
+                          ? 'text-emerald-600 dark:text-[#34D399]'
+                          : 'text-rose-600 dark:text-[#FB7185]'
+                      }`}
+                    >
+                      {selfTestGuess === leftEval.effectiveConfig ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <XCircle className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      {selfTestGuess === leftEval.effectiveConfig
+                        ? `Correct — ${leftEval.effectiveConfig === 'Achiral' ? 'Achiral' : `(${leftEval.effectiveConfig})`}`
+                        : `Answer: ${leftEval.effectiveConfig === 'Achiral' ? 'Achiral' : `(${leftEval.effectiveConfig})`}`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => generateRandomChiralCenter(true)}
+                      className="font-semibold hover:underline cursor-pointer"
+                      style={{ color: 'var(--accent-primary)' }}
+                    >
+                      Next Centre →
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              /* 3-System Configuration Readout (CIP R/S | Fischer D/L | Optical [α]) */
+              <div className="grid grid-cols-3 divide-x divide-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface-muted)]/75 border border-[var(--border-hairline)]">
+                <div className="p-2.5 text-center">
+                  <p className="text-[11px] text-[var(--text-muted)]">CIP Absolute</p>
+                  <p
+                    data-testid="left-rs-value"
+                    className={`font-mono-tabular text-lg font-bold ${
+                      !leftEval.isChiral ? 'text-amber-600 dark:text-[#FBBF24]' : ''
+                    }`}
+                    style={leftEval.isChiral ? { color: 'var(--accent-primary)' } : undefined}
+                  >
+                    {leftEval.isChiral ? `(${leftEval.rsConfig})` : 'Achiral'}
+                  </p>
+                </div>
+                <div className="p-2.5 text-center">
+                  <p className="text-[11px] text-[var(--text-muted)]">Fischer D/L</p>
+                  <p
+                    data-testid="left-dl-value"
+                    className="font-mono-tabular text-lg font-bold text-[var(--text-primary)]"
+                  >
+                    {leftEval.dlConfig}
+                  </p>
+                </div>
+                <div className="p-2.5 text-center">
+                  <p className="text-[11px] text-[var(--text-muted)]">Optical [α]</p>
+                  <p
+                    data-testid="left-alpha-value"
+                    className="font-mono-tabular text-sm sm:text-base font-bold text-sky-600 dark:text-[#38BDF8] pt-0.5"
+                  >
+                    {!leftEval.isChiral
+                      ? '0.0° (0)'
+                      : `${formatSignedDeg(pairComparison.leftEffectiveAlpha)} ${pairComparison.leftOpticalSign}`}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {(!selfTestMode || selfTestGuess !== null) && (
+              <div className="space-y-1 text-xs text-[var(--text-secondary)]">
+                <p>{leftEval.cipRuleNote}</p>
+                <p className="text-[var(--text-muted)]">{leftEval.dlRuleNote}</p>
+              </div>
+            )}
+
+            {/* Interactive Swap & Canonical Fischer Operation Controls (Left Isomer) */}
+            <div className="space-y-2 pt-2 border-t border-[var(--border-hairline)]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="left-swap-lr-btn"
+                  onClick={() => {
+                    setLeftCenter((c) => swapFischerSlots(c, 'left', 'right'));
+                    setOpNotice('Isomer A: Swapped Left ↔ Right (1 odd swap) — inverted R ↔ S.');
+                    triggerSensoryFeedback('stereoFlip');
+                  }}
+                  className="h-8 px-2.5 rounded-lg bg-[var(--bg-surface-muted)] hover:border-[var(--accent-primary)] border border-[var(--border-hairline)] text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
+                  <span>Swap L ↔ R</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="left-swap-tr-btn"
+                  onClick={() => {
+                    setLeftCenter((c) => swapFischerSlots(c, 'top', 'right'));
+                    setOpNotice('Isomer A: Swapped Top ↔ Right (1 odd swap) — inverted R ↔ S.');
+                    triggerSensoryFeedback('stereoFlip');
+                  }}
+                  className="h-8 px-2.5 rounded-lg bg-[var(--bg-surface-muted)] hover:border-[var(--accent-primary)] border border-[var(--border-hairline)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Swap Top ↔ Right
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLeftFractionPct(100)}
+                  className="ml-auto h-8 px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer hover:underline"
                   style={{ color: 'var(--accent-primary)' }}
                 >
-                  ({leftEval.rsConfig})
-                </p>
+                  100% in Tube →
+                </button>
               </div>
-              <div className="p-2.5 text-center">
-                <p className="text-[11px] text-[var(--text-muted)]">Fischer D/L</p>
-                <p
-                  data-testid="left-dl-value"
-                  className="font-mono-tabular text-lg font-bold text-[var(--text-primary)]"
-                >
-                  {leftEval.dlConfig}
-                </p>
-              </div>
-              <div className="p-2.5 text-center">
-                <p className="text-[11px] text-[var(--text-muted)]">Optical [α]</p>
-                <p
-                  data-testid="left-alpha-value"
-                  className="font-mono-tabular text-sm sm:text-base font-bold text-sky-600 dark:text-[#38BDF8] pt-0.5"
-                >
-                  {formatSignedDeg(pairComparison.leftEffectiveAlpha)} {pairComparison.leftOpticalSign}
-                </p>
-              </div>
-            </div>
 
-            <div className="space-y-1 text-xs text-[var(--text-secondary)]">
-              <p>{leftEval.cipRuleNote}</p>
-              <p className="text-[var(--text-muted)]">{leftEval.dlRuleNote}</p>
-            </div>
-
-            {/* Interactive Swap Controls for Left Isomer */}
-            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--border-hairline)]">
-              <button
-                type="button"
-                data-testid="left-swap-lr-btn"
-                onClick={() => {
-                  setLeftCenter((c) => swapFischerSlots(c, 'left', 'right'));
-                  triggerSensoryFeedback('stereoFlip');
-                }}
-                className="h-8 px-2.5 rounded-lg bg-[var(--bg-surface-muted)] hover:border-[var(--accent-primary)] border border-[var(--border-hairline)] text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
-                <span>Swap L ↔ R</span>
-              </button>
-              <button
-                type="button"
-                data-testid="left-swap-tr-btn"
-                onClick={() => {
-                  setLeftCenter((c) => swapFischerSlots(c, 'top', 'right'));
-                  triggerSensoryFeedback('stereoFlip');
-                }}
-                className="h-8 px-2.5 rounded-lg bg-[var(--bg-surface-muted)] hover:border-[var(--accent-primary)] border border-[var(--border-hairline)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Swap Top ↔ Right
-              </button>
-              <button
-                type="button"
-                onClick={() => setLeftFractionPct(100)}
-                className="ml-auto h-8 px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer hover:underline"
-                style={{ color: 'var(--accent-primary)' }}
-              >
-                100% in Tube →
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="left-rot-180-btn"
+                  onClick={() => applyFischerOp('left', 'rot180')}
+                  className="h-7 px-2 rounded-lg bg-transparent hover:bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1 cursor-pointer"
+                  title="Allowed 180° in-plane Fischer rotation (2 even swaps — preserves R/S)"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>180° (Valid)</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="left-rot-90-btn"
+                  onClick={() => applyFischerOp('left', 'rot90')}
+                  className="h-7 px-2 rounded-lg bg-transparent hover:bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] text-[11px] font-medium text-amber-700 dark:text-[#FBBF24] flex items-center gap-1 cursor-pointer"
+                  title="Forbidden 90° rotation (3 odd swaps — inverts R ↔ S!)"
+                >
+                  <RotateCw className="w-3 h-3" />
+                  <span>90° (Inverts!)</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="left-cycle3-btn"
+                  onClick={() => applyFischerOp('left', 'cycle3')}
+                  className="h-7 px-2 rounded-lg bg-transparent hover:bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                  title="Even 3-group cyclic permutation holding Top fixed (preserves R/S)"
+                >
+                  3-Group Cycle
+                </button>
+                <button
+                  type="button"
+                  data-testid="left-canonicalize-btn"
+                  onClick={() => applyFischerOp('left', 'canonicalize')}
+                  className="h-7 px-2 rounded-lg bg-transparent hover:bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] text-[11px] font-semibold cursor-pointer"
+                  style={{ color: 'var(--accent-primary)' }}
+                  title="Move priority ④ to bottom vertical dash via even moves"
+                >
+                  ④ → Bottom
+                </button>
+              </div>
             </div>
           </div>
 
@@ -771,21 +1118,36 @@ export const StereoComparatorPolarimeter: React.FC<StereoComparatorPolarimeterPr
                     ? ` · ${activePreset.rightSecondaryCenterNote}`
                     : ''}
                 </p>
-                <h2 className="font-display text-base sm:text-lg font-bold text-[var(--text-primary)] truncate">
+                <h2 className="font-editorial text-lg font-semibold text-[var(--text-primary)] truncate">
                   {activePreset.rightName}
                 </h2>
               </div>
-              {right3dPreset && onOpenInLab && (
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => onOpenInLab(right3dPreset)}
-                  className="h-8 px-2.5 rounded-lg bg-[var(--accent-soft)] text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-                  style={{ color: 'var(--accent-secondary)' }}
+                  data-testid="edit-right-groups-btn"
+                  onClick={() => setEditingSide((s) => (s === 'right' ? null : 'right'))}
+                  className={`h-8 px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors ${
+                    editingSide === 'right'
+                      ? 'border-[var(--accent-secondary)] bg-[var(--accent-soft)] text-[var(--text-primary)]'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
                 >
-                  <span>3D View</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>Edit Groups</span>
                 </button>
-              )}
+                {right3dPreset && onOpenInLab && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenInLab(right3dPreset)}
+                    className="h-8 px-2.5 rounded-lg bg-[var(--accent-soft)] text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                    style={{ color: 'var(--accent-secondary)' }}
+                  >
+                    <span>3D View</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
 
             <FischerDiagramSvg
@@ -797,16 +1159,79 @@ export const StereoComparatorPolarimeter: React.FC<StereoComparatorPolarimeterPr
               sideLabel="Right Isomer B"
             />
 
+            {/* Custom Chiral Centre Group Editor (Isomer B) */}
+            {editingSide === 'right' && (
+              <div
+                data-testid="right-group-editor"
+                className="p-3 rounded-xl bg-[var(--bg-surface-muted)]/90 border border-[var(--border-hairline)] space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[var(--text-primary)]">
+                    Assign Custom Substituents (Isomer B)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRightCenter((c) => ({ ...c, bottom: c.top }));
+                      setOpNotice('Duplicated Top group onto Bottom bond — Isomer B is now Achiral!');
+                      triggerSensoryFeedback('stereoFlip');
+                    }}
+                    className="text-[11px] font-semibold text-amber-600 dark:text-[#FBBF24] hover:underline cursor-pointer"
+                  >
+                    Make Achiral Demo
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      ['top', 'Top (Dash)'],
+                      ['bottom', 'Bottom (Dash)'],
+                      ['left', 'Left (Wedge)'],
+                      ['right', 'Right (Wedge)'],
+                    ] as const
+                  ).map(([slot, slotLbl]) => (
+                    <label key={slot} className="block space-y-1">
+                      <span className="text-[11px] text-[var(--text-muted)] block">{slotLbl}</span>
+                      <select
+                        aria-label={`Isomer B ${slotLbl} substituent`}
+                        value={
+                          FISCHER_SUBSTITUENT_PALETTE.find(
+                            (p) =>
+                              p.id === rightCenter[slot].id ||
+                              p.formula.replace(/^[-–—]/, '') ===
+                                rightCenter[slot].formula.replace(/^[-–—]/, ''),
+                          )?.id ?? ''
+                        }
+                        onChange={(e) => handleSlotChange('right', slot, e.target.value)}
+                        className="w-full h-8 px-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-xs font-mono-tabular text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-secondary)]"
+                      >
+                        <option value="" disabled>
+                          {rightCenter[slot].formula} (Preset)
+                        </option>
+                        {FISCHER_SUBSTITUENT_PALETTE.map((sub) => (
+                          <option key={sub.id} value={sub.id}>
+                            {sub.formula} — {sub.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* 3-System Configuration Readout */}
             <div className="grid grid-cols-3 divide-x divide-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface-muted)]/75 border border-[var(--border-hairline)]">
               <div className="p-2.5 text-center">
                 <p className="text-[11px] text-[var(--text-muted)]">CIP Absolute</p>
                 <p
                   data-testid="right-rs-value"
-                  className="font-mono-tabular text-lg font-bold"
-                  style={{ color: 'var(--accent-secondary)' }}
+                  className={`font-mono-tabular text-lg font-bold ${
+                    !rightEval.isChiral ? 'text-amber-600 dark:text-[#FBBF24]' : ''
+                  }`}
+                  style={rightEval.isChiral ? { color: 'var(--accent-secondary)' } : undefined}
                 >
-                  ({rightEval.rsConfig})
+                  {rightEval.isChiral ? `(${rightEval.rsConfig})` : 'Achiral'}
                 </p>
               </div>
               <div className="p-2.5 text-center">
@@ -824,7 +1249,9 @@ export const StereoComparatorPolarimeter: React.FC<StereoComparatorPolarimeterPr
                   data-testid="right-alpha-value"
                   className="font-mono-tabular text-sm sm:text-base font-bold text-emerald-600 dark:text-[#34D399] pt-0.5"
                 >
-                  {formatSignedDeg(pairComparison.rightEffectiveAlpha)} {pairComparison.rightOpticalSign}
+                  {!rightEval.isChiral
+                    ? '0.0° (0)'
+                    : `${formatSignedDeg(pairComparison.rightEffectiveAlpha)} ${pairComparison.rightOpticalSign}`}
                 </p>
               </div>
             </div>
@@ -834,39 +1261,81 @@ export const StereoComparatorPolarimeter: React.FC<StereoComparatorPolarimeterPr
               <p className="text-[var(--text-muted)]">{rightEval.dlRuleNote}</p>
             </div>
 
-            {/* Interactive Swap Controls for Right Isomer */}
-            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--border-hairline)]">
-              <button
-                type="button"
-                data-testid="right-swap-lr-btn"
-                onClick={() => {
-                  setRightCenter((c) => swapFischerSlots(c, 'left', 'right'));
-                  triggerSensoryFeedback('stereoFlip');
-                }}
-                className="h-8 px-2.5 rounded-lg bg-[var(--bg-surface-muted)] hover:border-[var(--accent-primary)] border border-[var(--border-hairline)] text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
-                <span>Swap L ↔ R</span>
-              </button>
-              <button
-                type="button"
-                data-testid="right-swap-tr-btn"
-                onClick={() => {
-                  setRightCenter((c) => swapFischerSlots(c, 'top', 'right'));
-                  triggerSensoryFeedback('stereoFlip');
-                }}
-                className="h-8 px-2.5 rounded-lg bg-[var(--bg-surface-muted)] hover:border-[var(--accent-primary)] border border-[var(--border-hairline)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Swap Top ↔ Right
-              </button>
-              <button
-                type="button"
-                onClick={() => setLeftFractionPct(0)}
-                className="ml-auto h-8 px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer hover:underline"
-                style={{ color: 'var(--accent-secondary)' }}
-              >
-                100% in Tube →
-              </button>
+            {/* Interactive Swap & Canonical Fischer Operation Controls (Right Isomer) */}
+            <div className="space-y-2 pt-2 border-t border-[var(--border-hairline)]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="right-swap-lr-btn"
+                  onClick={() => {
+                    setRightCenter((c) => swapFischerSlots(c, 'left', 'right'));
+                    setOpNotice('Isomer B: Swapped Left ↔ Right (1 odd swap) — inverted R ↔ S.');
+                    triggerSensoryFeedback('stereoFlip');
+                  }}
+                  className="h-8 px-2.5 rounded-lg bg-[var(--bg-surface-muted)] hover:border-[var(--accent-primary)] border border-[var(--border-hairline)] text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
+                  <span>Swap L ↔ R</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="right-swap-tr-btn"
+                  onClick={() => {
+                    setRightCenter((c) => swapFischerSlots(c, 'top', 'right'));
+                    setOpNotice('Isomer B: Swapped Top ↔ Right (1 odd swap) — inverted R ↔ S.');
+                    triggerSensoryFeedback('stereoFlip');
+                  }}
+                  className="h-8 px-2.5 rounded-lg bg-[var(--bg-surface-muted)] hover:border-[var(--accent-primary)] border border-[var(--border-hairline)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Swap Top ↔ Right
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLeftFractionPct(0)}
+                  className="ml-auto h-8 px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer hover:underline"
+                  style={{ color: 'var(--accent-secondary)' }}
+                >
+                  100% in Tube →
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="right-rot-180-btn"
+                  onClick={() => applyFischerOp('right', 'rot180')}
+                  className="h-7 px-2 rounded-lg bg-transparent hover:bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1 cursor-pointer"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>180° (Valid)</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="right-rot-90-btn"
+                  onClick={() => applyFischerOp('right', 'rot90')}
+                  className="h-7 px-2 rounded-lg bg-transparent hover:bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] text-[11px] font-medium text-amber-700 dark:text-[#FBBF24] flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCw className="w-3 h-3" />
+                  <span>90° (Inverts!)</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="right-cycle3-btn"
+                  onClick={() => applyFischerOp('right', 'cycle3')}
+                  className="h-7 px-2 rounded-lg bg-transparent hover:bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  3-Group Cycle
+                </button>
+                <button
+                  type="button"
+                  data-testid="right-canonicalize-btn"
+                  onClick={() => applyFischerOp('right', 'canonicalize')}
+                  className="h-7 px-2 rounded-lg bg-transparent hover:bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] text-[11px] font-semibold cursor-pointer"
+                  style={{ color: 'var(--accent-secondary)' }}
+                >
+                  ④ → Bottom
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -884,7 +1353,7 @@ export const StereoComparatorPolarimeter: React.FC<StereoComparatorPolarimeterPr
               <Compass className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
               <span>Biot&apos;s Law α_obs = [α]_mix · l · c · Malus&apos;s Law Analyzer</span>
             </div>
-            <h2 className="font-display text-lg sm:text-xl font-bold text-[var(--text-primary)] mt-0.5">
+            <h2 className="font-editorial text-xl font-semibold text-[var(--text-primary)] mt-0.5">
               Optical Activity Polarimeter Simulation
             </h2>
           </div>

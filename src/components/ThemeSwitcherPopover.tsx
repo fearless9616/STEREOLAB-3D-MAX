@@ -52,7 +52,7 @@ export const ThemeSwitcherPopover: React.FC<ThemeSwitcherPopoverProps> = ({
         aria-haspopup="listbox"
         aria-label={`Studio Theme: ${activeTheme.name}`}
         title="Explore Studio Themes & Palettes"
-        className="h-9 px-2.5 sm:px-3 rounded-xl bg-[var(--bg-surface-muted)] hover:border-[var(--accent-primary)] border border-[var(--border-hairline)] flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-lg bg-transparent hover:bg-[var(--bg-surface-muted)]/70 hover:border-[var(--border-strong)] border border-[var(--border-hairline)] flex items-center gap-2 text-xs font-medium text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
       >
         <span className="flex items-center -space-x-1" aria-hidden="true">
           <span

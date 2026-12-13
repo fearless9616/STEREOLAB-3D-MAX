@@ -61,7 +61,7 @@ export const StudioFooter: React.FC<StudioFooterProps> = ({
             <div className="flex items-center gap-2.5">
               <BrandLogo size="sm" />
               <div className="min-w-0">
-                <p className="font-display text-sm font-bold text-[var(--text-primary)] tracking-tight">
+                <p className="font-editorial text-base font-semibold text-[var(--text-primary)] leading-tight">
                   StereoLab 3D
                 </p>
                 <p className="text-[11px] text-[var(--text-muted)]">

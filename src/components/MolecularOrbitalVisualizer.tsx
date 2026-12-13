@@ -417,7 +417,7 @@ export const MolecularOrbitalVisualizer: React.FC = () => {
               </p>
             </div>
             <div className="px-2.5 py-1 rounded-xl bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] text-right">
-              <span className="block text-[10px] font-semibold text-[var(--text-muted)] uppercase tracking-wide">
+              <span className="block text-[11px] font-medium text-[var(--text-muted)]">
                 Bond Order
               </span>
               <span
@@ -797,8 +797,8 @@ export const MolecularOrbitalVisualizer: React.FC = () => {
 
           {/* Native Accessible Orbital Level Buttons (High → Low Energy) */}
           <div className="space-y-1.5">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-              Select Molecular Orbital (High → Low E)
+            <span className="text-xs font-semibold text-[var(--text-muted)]">
+              Molecular Orbital Energy Levels (High → Low E)
             </span>
             <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Molecular orbital energy levels">
               {[...system.levels]

@@ -7,17 +7,26 @@ import {
   Bookmark,
   BookmarkCheck,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Eye,
   EyeOff,
+  FlaskConical,
+  GitBranch,
   HelpCircle,
   LayoutGrid,
   Layers,
+  ListOrdered,
+  Pause,
+  Play,
   RotateCcw,
   Search,
   Shuffle,
   Sparkles,
   Target,
+  Trophy,
   XCircle,
+  Zap,
 } from 'lucide-react';
 import type { Molecule3D } from '../types/chemistry';
 import { ALL_PRESET_MAP } from '../chemistry/presets';
@@ -29,7 +38,13 @@ import {
   type StereoOutcomeCategory,
 } from '../data/jeeNameReactionFlashcards';
 import {
+  JEE_MECHANISM_BREAKDOWNS,
+  MECHANISM_FAMILIES,
+  type MechanismFamily,
+} from '../data/jeeMechanismBreakdowns';
+import {
   computeDeckStats,
+  computeMechanismProfilePoints,
   filterAndOrderDeck,
   formatIntervalLabel,
   isCardMastered,
@@ -67,9 +82,10 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
   onOpenInLab,
 }) => {
   const [progressMap, setProgressMap] = useState<FlashcardProgressMap>(() => loadSrsState());
-  const [viewMode, setViewMode] = useState<'review' | 'matrix'>('review');
+  const [viewMode, setViewMode] = useState<'review' | 'quiz' | 'matrix'>('review');
   const [filterMode, setFilterMode] = useState<DeckFilterMode>('all');
   const [stereoFilter, setStereoFilter] = useState<'All' | StereoOutcomeCategory>('All');
+  const [familyFilter, setFamilyFilter] = useState<'All' | MechanismFamily>('All');
   const [classFilter, setClassFilter] = useState<'All' | 'Class 11' | 'Class 12'>('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [selfTestEnabled, setSelfTestEnabled] = useState(true);
@@ -80,7 +96,13 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
     const initialOrdered = filterAndOrderDeck(
       JEE_NAME_REACTION_FLASHCARDS,
       initialProgress,
-      { mode: 'all', stereoOutcome: 'All', classLevel: 'All', searchQuery: '' },
+      {
+        mode: 'all',
+        stereoOutcome: 'All',
+        mechanismFamily: 'All',
+        classLevel: 'All',
+        searchQuery: '',
+      },
       Date.now(),
     );
     return initialOrdered[0]?.id ?? JEE_NAME_REACTION_FLASHCARDS[0].id;
@@ -90,6 +112,18 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
   const [selectedChoiceIdx, setSelectedChoiceIdx] = useState<number | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [sessionReviewedCount, setSessionReviewedCount] = useState(0);
+
+  // Interactive step-by-step mechanism explorer state
+  const [activeMechStepIdx, setActiveMechStepIdx] = useState(0);
+  const [showAllMechSteps, setShowAllMechSteps] = useState(false);
+  const [isPlayingMech, setIsPlayingMech] = useState(false);
+
+  // Dedicated Mechanism Recall Quiz mode state
+  const [quizIndex, setQuizIndex] = useState(0);
+  const [quizSelectedIdx, setQuizSelectedIdx] = useState<number | null>(null);
+  const [quizScore, setQuizScore] = useState(0);
+  const [quizAnsweredCount, setQuizAnsweredCount] = useState(0);
+  const [quizStreak, setQuizStreak] = useState(0);
 
   useEffect(() => {
     saveSrsState(progressMap);
@@ -109,6 +143,7 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
       {
         mode: filterMode,
         stereoOutcome: stereoFilter,
+        mechanismFamily: familyFilter,
         classLevel: classFilter,
         searchQuery,
       },
@@ -119,7 +154,16 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
     return [...ordered].sort(
       (a, b) => (rankMap.get(a.id) ?? 999) - (rankMap.get(b.id) ?? 999),
     );
-  }, [progressMap, filterMode, stereoFilter, classFilter, searchQuery, nowMs, shuffledOrderIds]);
+  }, [
+    progressMap,
+    filterMode,
+    stereoFilter,
+    familyFilter,
+    classFilter,
+    searchQuery,
+    nowMs,
+    shuffledOrderIds,
+  ]);
 
   const activeIndex = useMemo(() => {
     if (filteredDeck.length === 0) return -1;
@@ -129,9 +173,19 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
 
   const activeCard: NameReactionFlashcard | null =
     activeIndex >= 0 ? filteredDeck[activeIndex] : null;
+  const activeMechanism = activeCard ? JEE_MECHANISM_BREAKDOWNS[activeCard.id] : undefined;
   const activeProgress = activeCard ? progressMap[activeCard.id] : undefined;
   const activeMastered = isCardMastered(activeProgress);
   const activePreset = activeCard ? ALL_PRESET_MAP[activeCard.relatedPresetId] : undefined;
+
+  const mechProfile = useMemo(() => {
+    if (!activeMechanism) return null;
+    return computeMechanismProfilePoints(activeMechanism.steps, 460, 128);
+  }, [activeMechanism]);
+
+  const safeQuizIdx = filteredDeck.length > 0 ? quizIndex % filteredDeck.length : 0;
+  const activeQuizCard = filteredDeck[safeQuizIdx] ?? null;
+  const activeQuizMech = activeQuizCard ? JEE_MECHANISM_BREAKDOWNS[activeQuizCard.id] : undefined;
 
   useEffect(() => {
     if (activeCard && activeCard.id !== activeCardId) {
@@ -139,11 +193,41 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
     }
   }, [activeCard, activeCardId]);
 
+  // Reset mechanism stepper whenever card changes or flips closed
+  useEffect(() => {
+    setActiveMechStepIdx(0);
+    setIsPlayingMech(false);
+  }, [activeCard?.id, isFlipped]);
+
+  // Timed auto-play for mechanism steps
+  useEffect(() => {
+    if (!isPlayingMech || !activeMechanism || !isFlipped) return;
+    const stepCount = activeMechanism.steps.length;
+    if (stepCount <= 1) {
+      setIsPlayingMech(false);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setActiveMechStepIdx((prev) => {
+        const next = prev + 1;
+        if (next >= stepCount) {
+          setIsPlayingMech(false);
+          return stepCount - 1;
+        }
+        triggerSensoryFeedback('atomSelect', { element: next === stepCount - 1 ? 'O' : 'C' });
+        return next;
+      });
+    }, 2200);
+    return () => window.clearInterval(timer);
+  }, [isPlayingMech, activeMechanism, isFlipped]);
+
   const selectCardById = useCallback((id: string) => {
     setActiveCardId(id);
     setIsFlipped(false);
     setShowHint(false);
     setSelectedChoiceIdx(null);
+    setActiveMechStepIdx(0);
+    setIsPlayingMech(false);
   }, []);
 
   const stepCard = useCallback(
@@ -154,6 +238,26 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
       selectCardById(filteredDeck[nextIdx].id);
     },
     [filteredDeck, activeIndex, selectCardById],
+  );
+
+  const handleSelectMechStep = useCallback((idx: number) => {
+    setActiveMechStepIdx(idx);
+    setIsPlayingMech(false);
+    triggerSensoryFeedback('atomSelect', { element: idx === 0 ? 'C' : idx === 1 ? 'N' : 'O' });
+  }, []);
+
+  const handleStepMechanism = useCallback(
+    (delta: number) => {
+      if (!activeMechanism) return;
+      const len = activeMechanism.steps.length;
+      setActiveMechStepIdx((prev) => {
+        const next = (prev + delta + len) % len;
+        triggerSensoryFeedback('atomSelect', { element: next === len - 1 ? 'O' : 'C' });
+        return next;
+      });
+      setIsPlayingMech(false);
+    },
+    [activeMechanism],
   );
 
   const handlePredictChoice = useCallback(
@@ -168,6 +272,23 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
       }));
     },
     [activeCard, selectedChoiceIdx],
+  );
+
+  const handleQuizAnswer = useCallback(
+    (choiceIdx: number) => {
+      if (!activeQuizMech || quizSelectedIdx !== null) return;
+      const isCorrect = choiceIdx === activeQuizMech.mechanismQuiz.correctIndex;
+      triggerSensoryFeedback(isCorrect ? 'quizCorrect' : 'quizIncorrect');
+      setQuizSelectedIdx(choiceIdx);
+      setQuizAnsweredCount((n) => n + 1);
+      if (isCorrect) {
+        setQuizScore((s) => s + 1);
+        setQuizStreak((s) => s + 1);
+      } else {
+        setQuizStreak(0);
+      }
+    },
+    [activeQuizMech, quizSelectedIdx],
   );
 
   const handleRateCard = useCallback(
@@ -193,6 +314,8 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
       setIsFlipped(false);
       setShowHint(false);
       setSelectedChoiceIdx(null);
+      setActiveMechStepIdx(0);
+      setIsPlayingMech(false);
 
       if (nextCandidateId && nextCandidateId !== currentId) {
         setActiveCardId(nextCandidateId);
@@ -215,14 +338,19 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
     setIsFlipped(false);
     setShowHint(false);
     setSelectedChoiceIdx(null);
+    setQuizIndex(0);
+    setQuizSelectedIdx(null);
   }, []);
 
   const handleResetFilters = useCallback(() => {
     setFilterMode('all');
     setStereoFilter('All');
+    setFamilyFilter('All');
     setClassFilter('All');
     setSearchQuery('');
     setShuffledOrderIds(null);
+    setQuizIndex(0);
+    setQuizSelectedIdx(null);
   }, []);
 
   const handleConfirmResetProgress = useCallback(() => {
@@ -235,7 +363,7 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
     setConfirmReset(false);
   }, []);
 
-  // Keyboard shortcuts for desktop study flow (Space/Enter flip, 1-4 rate, Arrows step, B bookmark)
+  // Keyboard shortcuts for desktop study flow (Space/Enter flip, 1-4 rate, Arrows step card, M step mechanism, B bookmark)
   useEffect(() => {
     if (viewMode !== 'review') return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -263,6 +391,9 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
       } else if (e.key.toLowerCase() === 'b') {
         e.preventDefault();
         handleToggleBookmark();
+      } else if (e.key.toLowerCase() === 'm' && isFlipped) {
+        e.preventDefault();
+        handleStepMechanism(1);
       } else if (isFlipped && activeCard) {
         if (e.key === '1') handleRateCard('again');
         else if (e.key === '2') handleRateCard('hard');
@@ -272,7 +403,15 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [viewMode, isFlipped, activeCard, stepCard, handleToggleBookmark, handleRateCard]);
+  }, [
+    viewMode,
+    isFlipped,
+    activeCard,
+    stepCard,
+    handleToggleBookmark,
+    handleStepMechanism,
+    handleRateCard,
+  ]);
 
   const ratingButtons: Array<{
     rating: SrsRating;
@@ -313,15 +452,20 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
   const hasActiveFilter =
     filterMode !== 'all' ||
     stereoFilter !== 'All' ||
+    familyFilter !== 'All' ||
     classFilter !== 'All' ||
     searchQuery.trim().length > 0;
+
+  const activeStep = activeMechanism
+    ? activeMechanism.steps[Math.min(activeMechStepIdx, activeMechanism.steps.length - 1)]
+    : null;
 
   return (
     <div
       data-testid="name-rxn-flashcard-studio"
       className="max-w-7xl mx-auto space-y-4"
     >
-      {/* Header & Compact Telemetry Row */}
+      {/* Editorial Header & Compact Telemetry Row */}
       <section className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
         <div className="space-y-1 min-w-0">
           <p className="text-xs font-medium text-[var(--text-muted)]">
@@ -331,20 +475,20 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
             <span aria-hidden="true"> · </span>
             <span className="tabular-nums">{stats.total} Name Reactions</span>
             <span aria-hidden="true"> · </span>
-            <span>Spaced-Repetition Stereo Drill</span>
+            <span>Interactive Mechanism Breakdowns &amp; SM-2 SRS</span>
           </p>
           <h1
-            className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]"
+            className="font-editorial text-2xl sm:text-[26px] font-semibold text-[var(--text-primary)] leading-tight"
             style={{ textWrap: 'balance' }}
           >
-            Name Reactions &amp; Stereochemical Outcomes
+            Name Reactions &amp; Mechanism Breakdowns
           </h1>
-          <p className="text-xs text-[var(--text-secondary)] max-w-2xl">
-            Predict Walden inversion, retention, CAR/TAM syn-anti addition, NGP double-inversion, and E/Z selectivity before revealing the transition state.
+          <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] max-w-2xl leading-relaxed">
+            Walk through curved-arrow electron flow, reactive intermediates, rate-determining transition states, and stereochemical rules for every high-yield JEE Advanced reaction.
           </p>
         </div>
 
-        {/* Telemetry + Mode Switcher */}
+        {/* Telemetry + 3-Way Mode Switcher */}
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <div className="flex items-center divide-x divide-[var(--border-hairline)] rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)]">
             <div className="px-3 py-2 text-center">
@@ -411,7 +555,30 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
               }`}
             >
               <Layers className="w-3.5 h-3.5 shrink-0" />
-              <span>Review Cards</span>
+              <span>Flashcards</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'quiz'}
+              data-testid="flashcard-mode-quiz"
+              onClick={() => setViewMode('quiz')}
+              style={
+                viewMode === 'quiz'
+                  ? {
+                      backgroundColor: 'var(--accent-primary)',
+                      color: 'var(--accent-contrast)',
+                    }
+                  : undefined
+              }
+              className={`h-9 px-3 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                viewMode === 'quiz'
+                  ? ''
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Trophy className="w-3.5 h-3.5 shrink-0" />
+              <span>Mechanism Quiz</span>
             </button>
             <button
               type="button"
@@ -442,29 +609,55 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
 
       {/* Filter & Study Controls Bar */}
       <section className="ios-card p-3 space-y-2.5">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+        <div className="flex flex-col lg:flex-row lg:items-center gap-2">
           <div className="relative flex-1 min-w-0">
             <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               data-testid="flashcard-search-input"
-              aria-label="Search name reactions, reagents, or stereochemical rules"
+              aria-label="Search name reactions, intermediates, reagents, or mechanisms"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search Beckmann, NGP, OsO₄, CAR/TAM, inversion..."
+              placeholder="Search Cannizzaro, benzyne, :CCl₂, Criegee, Beckmann, NGP, RDS..."
               className="w-full h-9 pl-9 pr-3 rounded-xl bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
             />
           </div>
 
-          <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+          <div className="grid grid-cols-1 sm:grid-cols-3 lg:flex items-center gap-2 shrink-0">
+            <select
+              aria-label="Filter by mechanism family"
+              data-testid="flashcard-family-filter"
+              value={familyFilter}
+              onChange={(e) => {
+                setFamilyFilter(e.target.value as 'All' | MechanismFamily);
+                setQuizIndex(0);
+                setQuizSelectedIdx(null);
+              }}
+              className="w-full lg:w-auto h-9 px-2.5 sm:px-3 rounded-xl bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] text-xs font-medium text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+            >
+              <option value="All">All Mechanisms ({stats.total})</option>
+              {MECHANISM_FAMILIES.map((fam) => {
+                const count = JEE_NAME_REACTION_FLASHCARDS.filter(
+                  (c) => JEE_MECHANISM_BREAKDOWNS[c.id]?.mechanismFamily === fam,
+                ).length;
+                return (
+                  <option key={fam} value={fam}>
+                    {fam} ({count})
+                  </option>
+                );
+              })}
+            </select>
+
             <select
               aria-label="Filter by stereochemical outcome"
               data-testid="flashcard-stereo-filter"
               value={stereoFilter}
-              onChange={(e) =>
-                setStereoFilter(e.target.value as 'All' | StereoOutcomeCategory)
-              }
-              className="w-full sm:w-auto h-9 px-2.5 sm:px-3 rounded-xl bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] text-xs font-medium text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+              onChange={(e) => {
+                setStereoFilter(e.target.value as 'All' | StereoOutcomeCategory);
+                setQuizIndex(0);
+                setQuizSelectedIdx(null);
+              }}
+              className="w-full lg:w-auto h-9 px-2.5 sm:px-3 rounded-xl bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] text-xs font-medium text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
             >
               <option value="All">All Stereo ({stats.total})</option>
               {STEREO_OUTCOME_CATEGORIES.map((cat) => {
@@ -480,10 +673,12 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
             <select
               aria-label="Filter by JEE class level"
               value={classFilter}
-              onChange={(e) =>
-                setClassFilter(e.target.value as 'All' | 'Class 11' | 'Class 12')
-              }
-              className="w-full sm:w-auto h-9 px-2.5 sm:px-3 rounded-xl bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] text-xs font-medium text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+              onChange={(e) => {
+                setClassFilter(e.target.value as 'All' | 'Class 11' | 'Class 12');
+                setQuizIndex(0);
+                setQuizSelectedIdx(null);
+              }}
+              className="w-full lg:w-auto h-9 px-2.5 sm:px-3 rounded-xl bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] text-xs font-medium text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
             >
               <option value="All">Class 11 &amp; 12</option>
               <option value="Class 11">Class 11</option>
@@ -514,6 +709,8 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
                     setFilterMode(mode);
                     setIsFlipped(false);
                     setSelectedChoiceIdx(null);
+                    setQuizIndex(0);
+                    setQuizSelectedIdx(null);
                   }}
                   style={
                     active
@@ -611,15 +808,15 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
           >
             <Sparkles className="w-5 h-5" />
           </div>
-          <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
-            {filterMode === 'due' && !searchQuery && stereoFilter === 'All'
+          <h2 className="font-editorial text-xl font-semibold text-[var(--text-primary)]">
+            {filterMode === 'due' && !searchQuery && stereoFilter === 'All' && familyFilter === 'All'
               ? 'All due reactions reviewed for today'
               : 'No matching reactions in this filter'}
           </h2>
           <p className="text-xs sm:text-sm text-[var(--text-secondary)] max-w-md mx-auto">
-            {filterMode === 'due' && !searchQuery && stereoFilter === 'All'
-              ? 'Your spaced-repetition queue is completely clear. Switch to All Reactions to keep drilling or inspect the full stereochemical matrix.'
-              : 'Clear or broaden your stereochemical outcome, queue, or search filters to continue reviewing.'}
+            {filterMode === 'due' && !searchQuery && stereoFilter === 'All' && familyFilter === 'All'
+              ? 'Your spaced-repetition queue is completely clear. Switch to All Reactions to keep drilling or launch the Mechanism Quiz.'
+              : 'Clear or broaden your mechanism family, stereochemical outcome, queue, or search filters to continue reviewing.'}
           </p>
           <div className="pt-1 flex flex-wrap items-center justify-center gap-2">
             <button
@@ -632,14 +829,17 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
           </div>
         </section>
       ) : viewMode === 'review' && activeCard ? (
-        /* Two-Zone Educational Review Stage */
+        /* MODE 1: Two-Zone Interactive Flashcard & Mechanism Breakdown Stage */
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          {/* Left 8 Columns: Interactive Flashcard Stage */}
+          {/* Left 8 Columns: Interactive Flashcard + Step-by-Step Mechanism Lab */}
           <div className="lg:col-span-8 space-y-3 min-w-0">
             {/* Deck Position & Top Controls */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
               <div className="flex items-center gap-2">
-                <span data-testid="active-card-position" className="font-semibold tabular-nums text-[var(--text-primary)]">
+                <span
+                  data-testid="active-card-position"
+                  className="font-semibold tabular-nums text-[var(--text-primary)]"
+                >
                   Card {activeIndex + 1} of {filteredDeck.length}
                 </span>
                 <span aria-hidden="true">·</span>
@@ -723,12 +923,20 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
                   : 'border-[var(--border-strong)] shadow-md'
               }`}
             >
-              {/* Card Meta Header (Unboxed, Zero Pill Clutter) */}
+              {/* Unboxed Editorial Meta Line */}
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
                 <p className="font-medium">
                   <span>{activeCard.classLevel}</span>
                   <span aria-hidden="true"> · </span>
                   <span>{activeCard.chapter}</span>
+                  {activeMechanism && (
+                    <>
+                      <span aria-hidden="true"> · </span>
+                      <span style={{ color: 'var(--accent-secondary)' }} className="font-semibold">
+                        {activeMechanism.mechanismFamily}
+                      </span>
+                    </>
+                  )}
                   <span aria-hidden="true"> · </span>
                   <span
                     className={
@@ -741,35 +949,30 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
                   </span>
                 </p>
                 <span className="font-mono-tabular text-[11px]">
-                  {isFlipped ? 'Outcome Revealed' : 'Prompt Side'}
+                  {isFlipped ? 'Mechanism & Outcome Revealed' : 'Prompt Side'}
                 </span>
               </div>
 
-              {/* Reaction Title */}
+              {/* Reaction Title & Structured Reaction Equation */}
               <div className="space-y-3">
                 <h2
                   data-testid="active-card-title"
-                  className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]"
+                  className="font-editorial text-xl sm:text-2xl font-semibold text-[var(--text-primary)] leading-snug"
                   style={{ textWrap: 'balance' }}
                 >
                   {activeCard.reactionName}
                 </h2>
 
-                {/* Structured Reaction Equation Box */}
-                <div className="rounded-xl bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] p-4 space-y-2.5">
+                <div className="rounded-xl bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] p-4">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                     <div className="space-y-0.5">
-                      <p className="text-[11px] font-medium text-[var(--text-muted)]">
-                        Substrate
-                      </p>
+                      <p className="text-[11px] font-medium text-[var(--text-muted)]">Substrate</p>
                       <p className="font-semibold text-[var(--text-primary)] leading-snug">
                         {activeCard.substrate}
                       </p>
                     </div>
                     <div className="space-y-0.5">
-                      <p className="text-[11px] font-medium text-[var(--text-muted)]">
-                        Reagents
-                      </p>
+                      <p className="text-[11px] font-medium text-[var(--text-muted)]">Reagents</p>
                       <p
                         className="font-mono-tabular font-semibold leading-snug"
                         style={{ color: 'var(--accent-primary)' }}
@@ -798,7 +1001,6 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
               {/* FRONT SIDE: Progressive Hint + Active Stereochemistry Self-Test */}
               {!isFlipped ? (
                 <div className="space-y-4">
-                  {/* Optional Transition-State Hint Disclosure */}
                   <div className="space-y-2">
                     <button
                       type="button"
@@ -808,27 +1010,35 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
                       className="text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1.5 cursor-pointer"
                     >
                       <HelpCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span>{showHint ? 'Hide Transition-State Hint' : 'Show Transition-State Hint'}</span>
+                      <span>
+                        {showHint ? 'Hide Transition-State Clue' : 'Show Transition-State Clue'}
+                      </span>
                     </button>
                     {showHint && (
                       <div
                         data-testid="card-hint-callout"
-                        className="p-3 rounded-xl bg-[var(--accent-soft)] border border-[var(--border-strong)] text-xs text-[var(--text-primary)] leading-relaxed"
+                        className="p-3 rounded-xl bg-[var(--accent-soft)] border border-[var(--border-strong)] text-xs text-[var(--text-primary)] leading-relaxed space-y-1"
                       >
-                        <span className="font-semibold" style={{ color: 'var(--accent-primary)' }}>
-                          Orbital Clue:{' '}
-                        </span>
-                        {activeCard.transitionStateHint}
+                        <p>
+                          <span className="font-semibold" style={{ color: 'var(--accent-primary)' }}>
+                            Orbital Clue:{' '}
+                          </span>
+                          {activeCard.transitionStateHint}
+                        </p>
+                        {activeMechanism && (
+                          <p className="text-[11px] text-[var(--text-secondary)] font-mono-tabular">
+                            Key Intermediate: {activeMechanism.keyIntermediate}
+                          </p>
+                        )}
                       </div>
                     )}
                   </div>
 
-                  {/* Self-Test Stereochemical Outcome Predictor */}
                   {selfTestEnabled && (
                     <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="text-xs font-semibold text-[var(--text-primary)]">
-                          Predict the stereochemical outcome before revealing:
+                          Predict the stereochemical &amp; mechanistic outcome before revealing:
                         </p>
                         {selectedChoiceIdx !== null && (
                           <span
@@ -901,10 +1111,10 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
                     </div>
                   )}
 
-                  {/* Primary Action: Reveal Outcome */}
+                  {/* Primary Action: Reveal Outcome & Mechanism Breakdown */}
                   <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)]">
                     <span className="text-[11px] text-[var(--text-muted)]">
-                      Shortcuts: Space to flip · ←/→ navigate · B to save
+                      Shortcuts: Space flip · ←/→ cards · M next mechanism step · B save
                     </span>
                     <button
                       type="button"
@@ -913,20 +1123,20 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
                       className="studio-btn-primary h-11 px-5 rounded-xl text-xs font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Eye className="w-4 h-4 shrink-0" />
-                      <span>Reveal Outcome &amp; Mechanism</span>
+                      <span>Reveal Mechanism &amp; Outcome</span>
                     </button>
                   </div>
                 </div>
               ) : (
-                /* BACK SIDE: Stereochemical Outcome, Worked Example, Transition State & JEE Trap */
+                /* BACK SIDE: Outcome + Interactive Step-by-Step Mechanism Breakdown + Worked Example + JEE Trap */
                 <div data-testid="flashcard-back-details" className="space-y-4">
                   {/* Primary Stereochemical Outcome Banner */}
                   <div className="p-4 rounded-xl bg-[var(--accent-soft)] border border-[var(--border-strong)] space-y-1">
                     <p className="text-[11px] font-semibold text-[var(--text-muted)]">
-                      Stereochemical Outcome
+                      Stereochemical &amp; Regiochemical Verdict
                     </p>
                     <p
-                      className={`font-display text-lg font-bold ${OUTCOME_ACCENT[activeCard.stereoOutcome]}`}
+                      className={`font-editorial text-lg font-semibold ${OUTCOME_ACCENT[activeCard.stereoOutcome]}`}
                     >
                       {activeCard.stereoOutcome}
                     </p>
@@ -934,6 +1144,403 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
                       {activeCard.stereoRuleShort}
                     </p>
                   </div>
+
+                  {/* INTERACTIVE STEP-BY-STEP MECHANISM BREAKDOWN LAB */}
+                  {activeMechanism && mechProfile && (
+                    <section
+                      data-testid="mechanism-breakdown-panel"
+                      className="rounded-xl bg-[var(--bg-surface-muted)]/75 border border-[var(--border-strong)] p-4 space-y-3.5"
+                    >
+                      {/* Panel Header & Interactive Controls */}
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="space-y-0.5 min-w-0">
+                          <h3 className="font-editorial text-base font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                            <GitBranch
+                              className="w-4 h-4 shrink-0"
+                              style={{ color: 'var(--accent-primary)' }}
+                            />
+                            <span>Step-by-Step Mechanism Breakdown</span>
+                          </h3>
+                          <p className="text-[11px] text-[var(--text-secondary)]">
+                            Click any energy node or step below to trace curved-arrow electron flow and the rate-determining transition state.
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            data-testid="mech-autoplay-btn"
+                            onClick={() => {
+                              if (!isPlayingMech && activeMechStepIdx >= activeMechanism.steps.length - 1) {
+                                setActiveMechStepIdx(0);
+                              }
+                              setShowAllMechSteps(false);
+                              setIsPlayingMech((v) => !v);
+                            }}
+                            className="h-8 px-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] hover:border-[var(--accent-primary)] text-[11px] font-semibold text-[var(--text-primary)] flex items-center gap-1 cursor-pointer"
+                          >
+                            {isPlayingMech ? (
+                              <>
+                                <Pause className="w-3.5 h-3.5 shrink-0" />
+                                <span>Pause</span>
+                              </>
+                            ) : (
+                              <>
+                                <Play className="w-3.5 h-3.5 shrink-0" />
+                                <span>Play Steps</span>
+                              </>
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            data-testid="mech-show-all-btn"
+                            aria-pressed={showAllMechSteps}
+                            onClick={() => {
+                              setIsPlayingMech(false);
+                              setShowAllMechSteps((v) => !v);
+                            }}
+                            className={`h-8 px-2.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
+                              showAllMechSteps
+                                ? 'bg-[var(--accent-soft)] border-[var(--accent-primary)] text-[var(--accent-primary)]'
+                                : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                            }`}
+                          >
+                            <ListOrdered className="w-3.5 h-3.5 shrink-0" />
+                            <span>{showAllMechSteps ? 'Stepper View' : 'All Steps'}</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Key Intermediate + Rate Law Metadata Strip */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                        <div className="p-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)]">
+                          <p className="text-[10px] font-medium text-[var(--text-muted)]">
+                            Key Reactive Intermediate / TS
+                          </p>
+                          <p
+                            data-testid="mech-key-intermediate"
+                            className="font-semibold text-[var(--text-primary)] mt-0.5 leading-snug"
+                          >
+                            {activeMechanism.keyIntermediate}
+                          </p>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)]">
+                          <p className="text-[10px] font-medium text-[var(--text-muted)]">
+                            Kinetics &amp; Rate Law
+                          </p>
+                          <p
+                            data-testid="mech-rate-law"
+                            className="font-mono-tabular text-[11px] font-semibold text-sky-700 dark:text-[#38BDF8] mt-0.5 leading-snug"
+                          >
+                            {activeMechanism.rateLaw}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Interactive Reaction Coordinate Energy Diagram SVG */}
+                      <div className="rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] p-2.5">
+                        <div className="flex items-center justify-between text-[10px] text-[var(--text-muted)] mb-1 px-1">
+                          <span>Potential Energy Profile (Reaction Coordinate →)</span>
+                          <span className="font-mono-tabular">
+                            <span className="text-amber-600 dark:text-[#FBBF24] font-semibold">
+                              ◆ RDS Peak
+                            </span>
+                            {' · '}Click node to inspect
+                          </span>
+                        </div>
+                        <svg
+                          viewBox={`0 0 ${mechProfile.width} ${mechProfile.height}`}
+                          className="w-full h-[118px] overflow-visible"
+                          role="img"
+                          aria-label={`Reaction energy coordinate diagram for ${activeCard.reactionName}`}
+                        >
+                          <defs>
+                            <linearGradient id="mechEnergyFill" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="0%" stopColor="var(--accent-primary)" stopOpacity="0.24" />
+                              <stop offset="100%" stopColor="var(--accent-primary)" stopOpacity="0.02" />
+                            </linearGradient>
+                          </defs>
+
+                          {/* Subtle baseline axes */}
+                          <line
+                            x1={26}
+                            y1={mechProfile.height - 26}
+                            x2={mechProfile.width - 20}
+                            y2={mechProfile.height - 26}
+                            stroke="var(--border-strong)"
+                            strokeWidth="1"
+                            strokeDasharray="3 3"
+                          />
+
+                          {/* Energy area & smooth Bezier curve */}
+                          <path d={mechProfile.areaD} fill="url(#mechEnergyFill)" />
+                          <path
+                            d={mechProfile.pathD}
+                            fill="none"
+                            stroke="var(--accent-primary)"
+                            strokeWidth="2.4"
+                            strokeLinecap="round"
+                          />
+
+                          {/* Reactant & Product anchors */}
+                          <circle
+                            cx={mechProfile.reactantPoint.x}
+                            cy={mechProfile.reactantPoint.y}
+                            r="3.5"
+                            fill="var(--text-muted)"
+                          />
+                          <text
+                            x={mechProfile.reactantPoint.x}
+                            y={mechProfile.height - 8}
+                            textAnchor="middle"
+                            fontSize="9.5"
+                            fill="var(--text-muted)"
+                            className="font-mono-tabular"
+                          >
+                            Substrate
+                          </text>
+
+                          <circle
+                            cx={mechProfile.productPoint.x}
+                            cy={mechProfile.productPoint.y}
+                            r="3.5"
+                            fill="#10B981"
+                          />
+                          <text
+                            x={mechProfile.productPoint.x}
+                            y={mechProfile.height - 8}
+                            textAnchor="middle"
+                            fontSize="9.5"
+                            fill="#10B981"
+                            className="font-mono-tabular font-semibold"
+                          >
+                            Product
+                          </text>
+
+                          {/* Interactive clickable mechanistic step nodes */}
+                          {mechProfile.nodes.map((node) => {
+                            const isSelected = !showAllMechSteps && node.stepIndex === activeMechStepIdx;
+                            return (
+                              <g
+                                key={node.stepNumber}
+                                onClick={() => {
+                                  setShowAllMechSteps(false);
+                                  handleSelectMechStep(node.stepIndex);
+                                }}
+                                className="cursor-pointer"
+                              >
+                                {isSelected && (
+                                  <circle
+                                    cx={node.x}
+                                    cy={node.y}
+                                    r="11"
+                                    fill={node.isRds ? 'rgba(245, 158, 11, 0.22)' : 'var(--accent-soft)'}
+                                  />
+                                )}
+                                <circle
+                                  cx={node.x}
+                                  cy={node.y}
+                                  r={isSelected ? 6.5 : 5}
+                                  fill={
+                                    node.isRds
+                                      ? '#F59E0B'
+                                      : isSelected
+                                        ? 'var(--accent-primary)'
+                                        : 'var(--bg-surface)'
+                                  }
+                                  stroke={node.isRds ? '#D97706' : 'var(--accent-primary)'}
+                                  strokeWidth="2"
+                                />
+                                {node.isRds && (
+                                  <text
+                                    x={node.x}
+                                    y={Math.max(11, node.y - 11)}
+                                    textAnchor="middle"
+                                    fontSize="9.5"
+                                    fill="#D97706"
+                                    className="font-mono-tabular font-bold"
+                                  >
+                                    RDS
+                                  </text>
+                                )}
+                                <text
+                                  x={node.x}
+                                  y={mechProfile.height - 8}
+                                  textAnchor="middle"
+                                  fontSize="10"
+                                  fill={isSelected ? 'var(--text-primary)' : 'var(--text-muted)'}
+                                  className="font-mono-tabular font-semibold"
+                                >
+                                  Step {node.stepNumber}
+                                </text>
+                              </g>
+                            );
+                          })}
+                        </svg>
+                      </div>
+
+                      {/* Either Step-by-Step Interactive Inspector OR Full All-Steps Timeline */}
+                      {!showAllMechSteps && activeStep ? (
+                        <div className="space-y-2.5">
+                          {/* Step Selector Strip */}
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {activeMechanism.steps.map((step, idx) => {
+                                const current = idx === activeMechStepIdx;
+                                return (
+                                  <button
+                                    key={step.stepNumber}
+                                    type="button"
+                                    data-testid={`mech-step-btn-${step.stepNumber}`}
+                                    onClick={() => handleSelectMechStep(idx)}
+                                    style={
+                                      current
+                                        ? {
+                                            backgroundColor: 'var(--accent-primary)',
+                                            color: 'var(--accent-contrast)',
+                                            borderColor: 'var(--accent-primary)',
+                                          }
+                                        : undefined
+                                    }
+                                    className={`h-8 px-2.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                                      current
+                                        ? ''
+                                        : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                                    }`}
+                                  >
+                                    <span className="font-mono-tabular">Step {step.stepNumber}</span>
+                                    {step.isRds && (
+                                      <span
+                                        className={`text-[10px] font-mono-tabular font-bold ${
+                                          current ? 'opacity-95' : 'text-amber-600 dark:text-[#FBBF24]'
+                                        }`}
+                                      >
+                                        · RDS
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                aria-label="Previous mechanism step"
+                                data-testid="mech-prev-step-btn"
+                                onClick={() => handleStepMechanism(-1)}
+                                className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] hover:border-[var(--border-strong)] flex items-center justify-center text-[var(--text-primary)] cursor-pointer"
+                              >
+                                <ChevronLeft className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label="Next mechanism step"
+                                data-testid="mech-next-step-btn"
+                                onClick={() => handleStepMechanism(1)}
+                                className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] hover:border-[var(--border-strong)] flex items-center justify-center text-[var(--text-primary)] cursor-pointer"
+                              >
+                                <ChevronRight className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Active Step Monograph Card */}
+                          <div
+                            data-testid="active-mech-step-card"
+                            className="p-3.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] space-y-2.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="text-xs sm:text-sm font-bold text-[var(--text-primary)]">
+                                <span
+                                  className="font-mono-tabular mr-1.5"
+                                  style={{ color: 'var(--accent-primary)' }}
+                                >
+                                  0{activeStep.stepNumber}.
+                                </span>
+                                {activeStep.title}
+                              </p>
+                              {activeStep.isRds && (
+                                <span
+                                  data-testid="mech-rds-indicator"
+                                  className="text-[11px] font-mono-tabular font-bold text-amber-700 dark:text-[#FBBF24] flex items-center gap-1"
+                                >
+                                  <Zap className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Rate-Determining Step (RDS)</span>
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                              <div className="p-2.5 rounded-lg bg-[var(--bg-surface-muted)]/70 border border-[var(--border-hairline)] space-y-0.5">
+                                <p className="text-[10px] font-medium text-[var(--text-muted)]">
+                                  Curved-Arrow Electron Flow
+                                </p>
+                                <p className="font-mono-tabular text-[11.5px] font-medium text-[var(--text-primary)] leading-relaxed">
+                                  {activeStep.arrowPush}
+                                </p>
+                              </div>
+                              <div className="p-2.5 rounded-lg bg-[var(--bg-surface-muted)]/70 border border-[var(--border-hairline)] space-y-0.5">
+                                <p className="text-[10px] font-medium text-[var(--text-muted)]">
+                                  Species / Transition State
+                                </p>
+                                <p className="font-mono-tabular text-[11.5px] font-semibold text-emerald-700 dark:text-[#34D399] leading-relaxed">
+                                  {activeStep.species}
+                                </p>
+                              </div>
+                            </div>
+
+                            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                              <strong className="text-[var(--text-primary)]">
+                                Stereoelectronic Insight:{' '}
+                              </strong>
+                              {activeStep.orbitalNote}
+                            </p>
+                          </div>
+                        </div>
+                      ) : (
+                        /* Expanded All-Steps Timeline View */
+                        <ol
+                          data-testid="mech-all-steps-list"
+                          className="space-y-2.5"
+                        >
+                          {activeMechanism.steps.map((step) => (
+                            <li
+                              key={step.stepNumber}
+                              className="p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] space-y-1.5 text-xs"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <p className="font-bold text-[var(--text-primary)]">
+                                  <span
+                                    className="font-mono-tabular mr-1.5"
+                                    style={{ color: 'var(--accent-primary)' }}
+                                  >
+                                    Step {step.stepNumber}:
+                                  </span>
+                                  {step.title}
+                                </p>
+                                {step.isRds && (
+                                  <span className="text-[10px] font-mono-tabular font-bold text-amber-700 dark:text-[#FBBF24]">
+                                    ◆ RDS
+                                  </span>
+                                )}
+                              </div>
+                              <p className="font-mono-tabular text-[11px] text-[var(--text-primary)]">
+                                ↳ {step.arrowPush}
+                              </p>
+                              <p className="font-mono-tabular text-[11px] font-semibold text-emerald-700 dark:text-[#34D399]">
+                                Species: {step.species}
+                              </p>
+                              <p className="text-[var(--text-secondary)] leading-relaxed">
+                                {step.orbitalNote}
+                              </p>
+                            </li>
+                          ))}
+                        </ol>
+                      )}
+                    </section>
+                  )}
 
                   {/* Worked Stereochemical Example */}
                   <div className="p-4 rounded-xl bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] space-y-2">
@@ -951,17 +1558,7 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
                     </div>
                   </div>
 
-                  {/* Transition State & Orbital Explanation */}
-                  <div className="space-y-1">
-                    <p className="text-xs font-semibold text-[var(--text-primary)]">
-                      Transition State &amp; Orbital Control
-                    </p>
-                    <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
-                      {activeCard.transitionStateNote}
-                    </p>
-                  </div>
-
-                  {/* JEE Advanced Trap Callout (Hairline border, dual-coded icon + label) */}
+                  {/* JEE Advanced Trap Callout */}
                   <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/35 flex items-start gap-2.5">
                     <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-[#FBBF24] shrink-0 mt-0.5" />
                     <div className="space-y-0.5 text-xs">
@@ -1002,14 +1599,11 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
             </article>
 
             {/* Spaced-Repetition Confidence Rating Bar */}
-            <section
-              aria-label="Rate recall confidence"
-              className="ios-card p-4 space-y-2.5"
-            >
+            <section aria-label="Rate recall confidence" className="ios-card p-4 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-[var(--text-primary)]">
                   {isFlipped
-                    ? 'How well did you recall the stereochemical outcome?'
+                    ? 'How confidently did you recall the mechanism & stereochemical outcome?'
                     : 'Reveal the card first, then rate your recall to schedule next review:'}
                 </p>
                 <span className="text-[11px] font-mono-tabular text-[var(--text-muted)] hidden sm:inline">
@@ -1045,17 +1639,17 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
             </section>
           </div>
 
-          {/* Right 4 Columns: Stereochemical Outcome Breakdown & Deck Queue */}
+          {/* Right 4 Columns: Mechanism Family Breakdown, Stereo Mastery & Deck Queue */}
           <aside className="lg:col-span-4 space-y-4 min-w-0">
-            {/* Stereochemical Outcome Mastery Rail */}
+            {/* Mechanism Family Filter Rail */}
             <section className="ios-card p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <h3 className="font-display text-sm font-bold text-[var(--text-primary)]">
-                    Mastery by Stereo Rule
+                  <h3 className="font-editorial text-base font-semibold text-[var(--text-primary)]">
+                    By Mechanism Family
                   </h3>
                   <p className="text-[11px] text-[var(--text-muted)]">
-                    Click any outcome to drill that rule
+                    Drill a single mechanistic class
                   </p>
                 </div>
                 {hasActiveFilter && (
@@ -1071,16 +1665,23 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
               </div>
 
               <div className="space-y-1.5">
-                {stats.byOutcome.map((row) => {
-                  const pct = row.total > 0 ? Math.round((row.mastered / row.total) * 100) : 0;
-                  const selected = stereoFilter === row.outcome;
+                {MECHANISM_FAMILIES.map((fam) => {
+                  const cardsInFam = JEE_NAME_REACTION_FLASHCARDS.filter(
+                    (c) => JEE_MECHANISM_BREAKDOWNS[c.id]?.mechanismFamily === fam,
+                  );
+                  const masteredCount = cardsInFam.filter((c) =>
+                    isCardMastered(progressMap[c.id]),
+                  ).length;
+                  const pct =
+                    cardsInFam.length > 0
+                      ? Math.round((masteredCount / cardsInFam.length) * 100)
+                      : 0;
+                  const selected = familyFilter === fam;
                   return (
                     <button
-                      key={row.outcome}
+                      key={fam}
                       type="button"
-                      onClick={() =>
-                        setStereoFilter(selected ? 'All' : row.outcome)
-                      }
+                      onClick={() => setFamilyFilter(selected ? 'All' : fam)}
                       className={`w-full p-2.5 rounded-xl border text-left transition-colors space-y-1.5 cursor-pointer ${
                         selected
                           ? 'bg-[var(--accent-soft)] border-[var(--accent-primary)]'
@@ -1089,10 +1690,10 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
                     >
                       <div className="flex items-center justify-between gap-2 text-xs">
                         <span className="font-semibold text-[var(--text-primary)] truncate">
-                          {row.outcome}
+                          {fam}
                         </span>
                         <span className="font-mono-tabular text-[11px] text-[var(--text-secondary)] shrink-0">
-                          {row.mastered}/{row.total}
+                          {masteredCount}/{cardsInFam.length}
                         </span>
                       </div>
                       <div className="h-1 rounded-full bg-[var(--bg-surface)] overflow-hidden">
@@ -1113,19 +1714,18 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
             {/* Filtered Deck Queue Navigator */}
             <section className="ios-card p-4 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="font-display text-sm font-bold text-[var(--text-primary)]">
+                <h3 className="font-editorial text-base font-semibold text-[var(--text-primary)]">
                   Active Queue ({filteredDeck.length})
                 </h3>
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  Jump to card
-                </span>
+                <span className="text-[11px] text-[var(--text-muted)]">Jump to card</span>
               </div>
 
-              <div className="max-h-[300px] overflow-y-auto space-y-1 pr-1">
+              <div className="max-h-[340px] overflow-y-auto space-y-1 pr-1">
                 {filteredDeck.map((card, idx) => {
                   const prog = progressMap[card.id];
                   const mastered = isCardMastered(prog);
                   const current = card.id === activeCard.id;
+                  const mech = JEE_MECHANISM_BREAKDOWNS[card.id];
                   return (
                     <button
                       key={card.id}
@@ -1145,7 +1745,7 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
                           {card.reactionName}
                         </p>
                         <p className="text-[11px] text-[var(--text-muted)] truncate">
-                          {card.stereoOutcome}
+                          {mech?.mechanismFamily ?? card.stereoOutcome} · {card.stereoOutcome}
                         </p>
                       </div>
                       <span
@@ -1166,8 +1766,173 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
             </section>
           </aside>
         </div>
+      ) : viewMode === 'quiz' && activeQuizCard && activeQuizMech ? (
+        /* MODE 2: Dedicated JEE Mechanism Recall Quiz */
+        <section
+          data-testid="mechanism-quiz-stage"
+          className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start"
+        >
+          <div className="lg:col-span-8 ios-card p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
+              <p className="font-medium">
+                <span className="font-mono-tabular font-bold text-[var(--text-primary)]">
+                  Question {safeQuizIdx + 1} / {filteredDeck.length}
+                </span>
+                <span aria-hidden="true"> · </span>
+                <span style={{ color: 'var(--accent-primary)' }} className="font-semibold">
+                  {activeQuizMech.mechanismFamily}
+                </span>
+                <span aria-hidden="true"> · </span>
+                <span>{activeQuizCard.reactionName}</span>
+              </p>
+
+              <span className="font-mono-tabular font-semibold text-emerald-600 dark:text-[#34D399]">
+                Score {quizScore}/{quizAnsweredCount} · Streak {quizStreak}
+              </span>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] text-xs flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-[var(--text-primary)]">
+                {activeQuizCard.substrate}
+              </span>
+              <span
+                className="font-mono-tabular font-semibold"
+                style={{ color: 'var(--accent-primary)' }}
+              >
+                {activeQuizCard.reagents}
+              </span>
+            </div>
+
+            <h2
+              data-testid="mech-quiz-prompt"
+              className="font-editorial text-lg sm:text-xl font-semibold text-[var(--text-primary)] leading-snug"
+            >
+              {activeQuizMech.mechanismQuiz.prompt}
+            </h2>
+
+            <div className="grid grid-cols-1 gap-2.5">
+              {activeQuizMech.mechanismQuiz.choices.map((choice, idx) => {
+                const answered = quizSelectedIdx !== null;
+                const isCorrect = idx === activeQuizMech.mechanismQuiz.correctIndex;
+                const isPicked = idx === quizSelectedIdx;
+
+                let style =
+                  'bg-[var(--bg-surface-muted)]/60 border-[var(--border-hairline)] hover:border-[var(--accent-primary)] text-[var(--text-primary)]';
+                if (answered) {
+                  if (isCorrect) {
+                    style =
+                      'bg-emerald-500/12 border-emerald-500/60 text-emerald-700 dark:text-emerald-300';
+                  } else if (isPicked) {
+                    style = 'bg-rose-500/12 border-rose-500/60 text-rose-700 dark:text-rose-300';
+                  } else {
+                    style =
+                      'bg-[var(--bg-surface-muted)]/30 border-[var(--border-hairline)] text-[var(--text-muted)] opacity-70';
+                  }
+                }
+
+                return (
+                  <button
+                    key={choice}
+                    type="button"
+                    data-testid={`mech-quiz-choice-${idx}`}
+                    disabled={answered}
+                    onClick={() => handleQuizAnswer(idx)}
+                    className={`w-full p-3.5 rounded-xl border text-left text-xs sm:text-[13px] font-medium flex items-start gap-3 transition-colors cursor-pointer disabled:cursor-default ${style}`}
+                  >
+                    <span className="font-mono-tabular font-bold shrink-0 opacity-75">
+                      {String.fromCharCode(65 + idx)}.
+                    </span>
+                    <span className="flex-1 leading-snug">{choice}</span>
+                    {answered && isCorrect && (
+                      <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                    )}
+                    {answered && isPicked && !isCorrect && (
+                      <XCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {quizSelectedIdx !== null && (
+              <div
+                data-testid="mech-quiz-explanation"
+                className="p-4 rounded-xl bg-[var(--accent-soft)] border border-[var(--border-strong)] space-y-2 text-xs"
+              >
+                <p className="font-bold text-[var(--text-primary)]">
+                  {quizSelectedIdx === activeQuizMech.mechanismQuiz.correctIndex
+                    ? 'Correct Mechanistic Reasoning'
+                    : `Answer: ${String.fromCharCode(65 + activeQuizMech.mechanismQuiz.correctIndex)}`}
+                </p>
+                <p className="text-[var(--text-primary)] leading-relaxed">
+                  {activeQuizMech.mechanismQuiz.explanation}
+                </p>
+                <p className="font-mono-tabular text-[11px] text-[var(--text-secondary)]">
+                  Intermediate: {activeQuizMech.keyIntermediate} · {activeQuizMech.rateLaw}
+                </p>
+              </div>
+            )}
+
+            <div className="pt-2 border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  selectCardById(activeQuizCard.id);
+                  setIsFlipped(true);
+                  setViewMode('review');
+                }}
+                className="h-9 px-3.5 rounded-xl bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] hover:border-[var(--accent-primary)] text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5 cursor-pointer"
+              >
+                <FlaskConical className="w-3.5 h-3.5 shrink-0" />
+                <span>Inspect Full Step-by-Step Mechanism</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="mech-quiz-next-btn"
+                onClick={() => {
+                  setQuizIndex((i) => (i + 1) % filteredDeck.length);
+                  setQuizSelectedIdx(null);
+                }}
+                className="studio-btn-primary h-9 px-4 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <span>Next Mechanism Question</span>
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+              </button>
+            </div>
+          </div>
+
+          <aside className="lg:col-span-4 ios-card p-4 space-y-3">
+            <h3 className="font-editorial text-base font-semibold text-[var(--text-primary)]">
+              Mechanism Drill Telemetry
+            </h3>
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="p-2.5 rounded-xl bg-[var(--bg-surface-muted)]">
+                <p className="text-[10px] text-[var(--text-muted)]">Answered</p>
+                <p className="font-mono-tabular text-base font-bold text-[var(--text-primary)]">
+                  {quizAnsweredCount}
+                </p>
+              </div>
+              <div className="p-2.5 rounded-xl bg-[var(--bg-surface-muted)]">
+                <p className="text-[10px] text-[var(--text-muted)]">Accuracy</p>
+                <p className="font-mono-tabular text-base font-bold text-emerald-600 dark:text-[#34D399]">
+                  {quizAnsweredCount > 0 ? `${Math.round((quizScore / quizAnsweredCount) * 100)}%` : '—'}
+                </p>
+              </div>
+              <div className="p-2.5 rounded-xl bg-[var(--bg-surface-muted)]">
+                <p className="text-[10px] text-[var(--text-muted)]">Streak</p>
+                <p className="font-mono-tabular text-base font-bold text-amber-600 dark:text-[#FBBF24]">
+                  {quizStreak}
+                </p>
+              </div>
+            </div>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              Every question tests JEE Advanced mechanistic proofs: isotope labeling (¹⁴C, D₂O), rate-determining steps, tight ion-pairs, NGP double inversion, and orbital control.
+            </p>
+          </aside>
+        </section>
       ) : (
-        /* Full Scannable Matrix View */
+        /* MODE 3: Full Scannable Comparative Matrix View */
         <section
           data-testid="flashcard-matrix-grid"
           className="grid grid-cols-1 md:grid-cols-2 gap-4"
@@ -1176,6 +1941,7 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
             const prog = progressMap[card.id];
             const mastered = isCardMastered(prog);
             const preset = ALL_PRESET_MAP[card.relatedPresetId];
+            const mech = JEE_MECHANISM_BREAKDOWNS[card.id];
             return (
               <article
                 key={card.id}
@@ -1185,9 +1951,10 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-[11px] text-[var(--text-muted)]">
-                        {card.classLevel} · {card.chapter} · {card.jeeFrequency}
+                        {card.classLevel} · {mech?.mechanismFamily ?? card.chapter} ·{' '}
+                        {card.jeeFrequency}
                       </p>
-                      <h3 className="font-display text-base font-bold text-[var(--text-primary)] mt-0.5">
+                      <h3 className="font-editorial text-base font-semibold text-[var(--text-primary)] mt-0.5">
                         {card.reactionName}
                       </h3>
                     </div>
@@ -1211,7 +1978,19 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
                     → {card.majorProduct}
                   </p>
 
-                  <div className="space-y-1">
+                  {mech && (
+                    <div className="text-[11.5px] space-y-1 text-[var(--text-secondary)]">
+                      <p>
+                        <strong className="text-[var(--text-primary)]">Intermediate: </strong>
+                        {mech.keyIntermediate}
+                      </p>
+                      <p className="font-mono-tabular text-[11px] text-sky-700 dark:text-[#38BDF8]">
+                        {mech.rateLaw}
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="space-y-0.5">
                     <p className={`text-xs font-bold ${OUTCOME_ACCENT[card.stereoOutcome]}`}>
                       {card.stereoOutcome}
                     </p>
@@ -1227,11 +2006,12 @@ export const NameReactionFlashcardStudio: React.FC<NameReactionFlashcardStudioPr
                     data-testid={`matrix-study-${card.id}`}
                     onClick={() => {
                       selectCardById(card.id);
+                      setIsFlipped(true);
                       setViewMode('review');
                     }}
                     className="studio-btn-primary h-8 px-3 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    <span>Study Card</span>
+                    <span>Mechanism &amp; Study</span>
                     <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                   </button>
 

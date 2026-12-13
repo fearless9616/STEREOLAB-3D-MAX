@@ -755,3 +755,101 @@ export async function runAiChemistryTutor(params: {
     'No explanation returned from AI tutor.'
   ).trim();
 }
+
+// ============================================================================
+// 5. Floating Quick Gemini Multimodal Chat (Text + Photo + Video)
+// ============================================================================
+export interface QuickChatTurn {
+  role: 'user' | 'model';
+  text: string;
+}
+
+export interface QuickChatMediaAttachment {
+  base64: string;
+  mimeType: string;
+  kind: 'image' | 'video';
+  fileName?: string;
+}
+
+export async function sendQuickGeminiChat(params: {
+  message: string;
+  history: QuickChatTurn[];
+  media?: QuickChatMediaAttachment | null;
+  activeModule?: string;
+  activeMoleculeName?: string;
+  activeMoleculeFormula?: string;
+}): Promise<string> {
+  const cleanMedia = params.media
+    ? {
+        ...params.media,
+        base64: params.media.base64.includes(',')
+          ? params.media.base64.split(',')[1]
+          : params.media.base64,
+        mimeType:
+          params.media.mimeType.toLowerCase() === 'image/jpg'
+            ? 'image/jpeg'
+            : params.media.mimeType.toLowerCase(),
+      }
+    : undefined;
+
+  const contextLine =
+    params.activeModule || params.activeMoleculeName
+      ? `[Workspace context: tab=${params.activeModule || 'home'}${
+          params.activeMoleculeName
+            ? `, active molecule=${params.activeMoleculeName} (${params.activeMoleculeFormula || ''})`
+            : ''
+        }]\n`
+      : '';
+
+  const result = await runWithServerOrByok<{ reply?: string; answer?: string }>({
+    actionLabel: 'Gemini Quick Chat',
+    serverPath: '/api/gemini/quick-chat',
+    serverPayload: {
+      message: params.message.trim(),
+      history: params.history.slice(-10),
+      media: cleanMedia,
+      activeModule: params.activeModule,
+      activeMoleculeName: params.activeMoleculeName,
+      activeMoleculeFormula: params.activeMoleculeFormula,
+    },
+    directRequest: () => {
+      const contents: Array<{ role: 'user' | 'model'; parts: Array<Record<string, unknown>> }> =
+        params.history
+          .slice(-10)
+          .filter((h) => h.text.trim().length > 0)
+          .map((h) => ({ role: h.role, parts: [{ text: h.text.trim() }] }));
+
+      const currentParts: Array<Record<string, unknown>> = [];
+      if (cleanMedia) {
+        currentParts.push({
+          inlineData: {
+            mimeType: cleanMedia.mimeType,
+            data: cleanMedia.base64,
+          },
+        });
+      }
+      currentParts.push({
+        text: `${contextLine}${
+          params.message.trim() ||
+          'Analyze this uploaded chemistry photo or video step by step, identifying structures, mechanisms, stereochemistry, or concepts shown.'
+        }`,
+      });
+      contents.push({ role: 'user', parts: currentParts });
+
+      return {
+        systemInstruction: {
+          parts: [
+            {
+              text: 'You are the quick-access JEE Advanced Organic, Inorganic, and Physical Chemistry assistant inside StereoLab 3D. You can inspect uploaded photos and short videos. Give clear, accurate, concise step-by-step explanations using proper IUPAC, CIP (R/S, E/Z), conformational, and mechanistic terminology.',
+            },
+          ],
+        },
+        contents,
+      };
+    },
+    parseDirectText: (text) => ({ reply: text.trim() }),
+  });
+
+  return (result.reply || result.answer || 'No response returned from Gemini.').trim();
+}
+

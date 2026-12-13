@@ -288,7 +288,7 @@ function handleGeminiRouteError(
 }
 
 const app = express();
-app.use(express.json({ limit: '15mb' }));
+app.use(express.json({ limit: '30mb' }));
 
 // Health check
 app.get('/api/health', (_req: Request, res: Response) => {
@@ -734,6 +734,99 @@ app.post('/api/gemini/tutor', async (req: Request, res: Response) => {
   }
 });
 
+// 5. Floating Quick Gemini Multimodal Chat (Text + Photo + Video)
+app.post('/api/gemini/quick-chat', async (req: Request, res: Response) => {
+  try {
+    const { message, history, media, activeModule, activeMoleculeName, activeMoleculeFormula } =
+      req.body ?? {};
+    const trimmedMsg = typeof message === 'string' ? message.trim() : '';
+    const hasMedia =
+      media &&
+      typeof media === 'object' &&
+      typeof media.base64 === 'string' &&
+      media.base64.length >= 32;
+
+    if (!trimmedMsg && !hasMedia) {
+      res.status(400).json({ error: 'Enter a question or attach a photo or video to ask Gemini.' });
+      return;
+    }
+
+    const { ai, isByok } = getGeminiClient(req);
+
+    // Sanitize prior multi-turn text history (max last 10 turns)
+    const contents: Array<{ role: 'user' | 'model'; parts: Array<Record<string, unknown>> }> = [];
+    if (Array.isArray(history)) {
+      for (const turn of history.slice(-10)) {
+        if (!turn || typeof turn !== 'object') continue;
+        const role = turn.role === 'model' ? 'model' : 'user';
+        const text = typeof turn.text === 'string' ? turn.text.trim() : '';
+        if (text) {
+          contents.push({ role, parts: [{ text }] });
+        }
+      }
+    }
+
+    const userParts: Array<Record<string, unknown>> = [];
+    if (hasMedia) {
+      const cleanBase64 = media.base64.includes(',')
+        ? media.base64.split(',')[1]
+        : media.base64;
+      const rawMime = typeof media.mimeType === 'string' ? media.mimeType.trim() : '';
+      const isValidMime =
+        /^image\/(jpeg|jpg|png|webp|gif|heic|heif)$/i.test(rawMime) ||
+        /^video\/(mp4|webm|quicktime|mpeg|3gpp|x-matroska)$/i.test(rawMime);
+      if (!isValidMime) {
+        res.status(400).json({
+          error: 'Unsupported file format. Please upload a PNG/JPEG/WEBP photo or MP4/WEBM/MOV video.',
+        });
+        return;
+      }
+      userParts.push({
+        inlineData: {
+          mimeType: rawMime.toLowerCase() === 'image/jpg' ? 'image/jpeg' : rawMime.toLowerCase(),
+          data: cleanBase64,
+        },
+      });
+    }
+
+    const contextLine =
+      activeModule || activeMoleculeName
+        ? `[Workspace context: tab=${String(activeModule || 'home')}${
+            activeMoleculeName
+              ? `, active molecule=${String(activeMoleculeName)} (${String(activeMoleculeFormula || '')})`
+              : ''
+          }]\n`
+        : '';
+
+    userParts.push({
+      text: `${contextLine}${
+        trimmedMsg ||
+        (hasMedia
+          ? 'Analyze this uploaded chemistry photo or video step by step, identifying structures, mechanisms, stereochemistry, or concepts shown.'
+          : '')
+      }`,
+    });
+
+    contents.push({ role: 'user', parts: userParts });
+
+    const response = await generateContentWithRetry(ai, {
+      useLowThinking: true,
+      isByok,
+      primaryTimeoutMs: 48_000,
+      fallbackTimeoutMs: 48_000,
+      contents,
+      config: {
+        systemInstruction:
+          'You are the quick-access JEE Advanced Organic, Inorganic, and Physical Chemistry assistant inside StereoLab 3D. You can inspect uploaded photos (handwritten problems, textbook structures, Fischer/Newman/chair sketches) and short videos (lab clips, reaction demos, problem walkthroughs). Give clear, accurate, concise step-by-step explanations using proper IUPAC, CIP (R/S, E/Z), conformational, and mechanistic terminology. Keep replies scannable and focused.',
+      },
+    });
+
+    res.json({ reply: (response.text ?? '').trim() });
+  } catch (error) {
+    handleGeminiRouteError(res, error, 'quick-chat', Boolean(req.header('x-gemini-api-key')));
+  }
+});
+
 // Return JSON (never HTML or empty body) for unknown /api routes or JSON body-parser errors
 app.all('/api/*', (_req: Request, res: Response) => {
   res.status(404).json({ error: 'API endpoint not found.' });
@@ -746,7 +839,7 @@ app.use((err: any, _req: Request, res: Response, next: express.NextFunction) => 
   }
   if (err.type === 'entity.too.large' || err.status === 413) {
     res.status(413).json({
-      error: 'Uploaded image is too large. Please try a closer or smaller photo.',
+      error: 'Uploaded photo or video is too large. Please keep attachments under 18 MB.',
     });
     return;
   }

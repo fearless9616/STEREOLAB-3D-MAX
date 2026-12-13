@@ -1025,7 +1025,7 @@ export const JeeChapterQuizStudio: React.FC<JeeChapterQuizStudioProps> = ({
               {/* Unboxed Clean Metadata Header (Zero-Pill Discipline) */}
               <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[var(--border-hairline)]">
                 <div className="space-y-1.5 min-w-0">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-semibold tracking-wide">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium">
                     <span className="font-mono-tabular text-[var(--text-primary)]">
                       Q{currentIndex + 1} / {activeDeck.length}
                     </span>

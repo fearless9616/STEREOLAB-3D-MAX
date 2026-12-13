@@ -2,6 +2,11 @@ import type {
   NameReactionFlashcard,
   StereoOutcomeCategory,
 } from '../data/jeeNameReactionFlashcards';
+import {
+  JEE_MECHANISM_BREAKDOWNS,
+  type MechanismFamily,
+  type MechanismStep,
+} from '../data/jeeMechanismBreakdowns';
 
 export type SrsRating = 'again' | 'hard' | 'good' | 'easy';
 
@@ -27,8 +32,29 @@ export type DeckFilterMode = 'all' | 'due' | 'bookmarked' | 'traps' | 'unmastere
 export interface FlashcardDeckFilters {
   mode: DeckFilterMode;
   stereoOutcome: 'All' | StereoOutcomeCategory;
+  mechanismFamily?: 'All' | MechanismFamily;
   classLevel: 'All' | 'Class 11' | 'Class 12';
   searchQuery: string;
+}
+
+export interface MechanismProfileNode {
+  stepIndex: number;
+  stepNumber: number;
+  label: string;
+  x: number;
+  y: number;
+  energyLevel: number;
+  isRds: boolean;
+}
+
+export interface MechanismProfileGeometry {
+  width: number;
+  height: number;
+  pathD: string;
+  areaD: string;
+  reactantPoint: { x: number; y: number };
+  productPoint: { x: number; y: number };
+  nodes: MechanismProfileNode[];
 }
 
 export interface DeckStats {
@@ -190,7 +216,15 @@ export function filterAndOrderDeck(
   const q = filters.searchQuery.trim().toLowerCase();
 
   const matched = cards.filter((card) => {
+    const mech = JEE_MECHANISM_BREAKDOWNS[card.id];
     if (filters.stereoOutcome !== 'All' && card.stereoOutcome !== filters.stereoOutcome) {
+      return false;
+    }
+    if (
+      filters.mechanismFamily &&
+      filters.mechanismFamily !== 'All' &&
+      mech?.mechanismFamily !== filters.mechanismFamily
+    ) {
       return false;
     }
     if (filters.classLevel !== 'All' && card.classLevel !== filters.classLevel) {
@@ -212,6 +246,18 @@ export function filterAndOrderDeck(
     }
 
     if (!q) return true;
+    const mechMatch = mech
+      ? mech.keyIntermediate.toLowerCase().includes(q) ||
+        mech.mechanismFamily.toLowerCase().includes(q) ||
+        mech.rateLaw.toLowerCase().includes(q) ||
+        mech.steps.some(
+          (s) =>
+            s.title.toLowerCase().includes(q) ||
+            s.species.toLowerCase().includes(q) ||
+            s.arrowPush.toLowerCase().includes(q),
+        )
+      : false;
+
     return (
       card.reactionName.toLowerCase().includes(q) ||
       card.reagents.toLowerCase().includes(q) ||
@@ -219,7 +265,8 @@ export function filterAndOrderDeck(
       card.stereoOutcome.toLowerCase().includes(q) ||
       card.stereoRuleShort.toLowerCase().includes(q) ||
       card.chapter.toLowerCase().includes(q) ||
-      card.jeeTrap.toLowerCase().includes(q)
+      card.jeeTrap.toLowerCase().includes(q) ||
+      mechMatch
     );
   });
 
@@ -243,6 +290,65 @@ export function filterAndOrderDeck(
 
     return (pa?.dueAt ?? 0) - (pb?.dueAt ?? 0);
   });
+}
+
+export function computeMechanismProfilePoints(
+  steps: readonly MechanismStep[],
+  width = 460,
+  height = 128,
+): MechanismProfileGeometry {
+  const padLeft = 36;
+  const padRight = 36;
+  const padTop = 22;
+  const padBottom = 26;
+  const usableW = Math.max(120, width - padLeft - padRight);
+  const usableH = Math.max(48, height - padTop - padBottom);
+
+  const energyToY = (energy: number) => {
+    const clamped = Math.max(0, Math.min(100, energy));
+    return Number((padTop + (1 - clamped / 100) * usableH).toFixed(1));
+  };
+
+  const reactantPoint = { x: padLeft, y: energyToY(28) };
+  const productPoint = { x: width - padRight, y: energyToY(16) };
+
+  const count = steps.length;
+  const nodes: MechanismProfileNode[] = steps.map((step, idx) => {
+    const t = count > 0 ? (idx + 1) / (count + 1) : 0.5;
+    return {
+      stepIndex: idx,
+      stepNumber: step.stepNumber,
+      label: `S${step.stepNumber}`,
+      x: Number((padLeft + t * usableW).toFixed(1)),
+      y: energyToY(step.energyLevel),
+      energyLevel: step.energyLevel,
+      isRds: Boolean(step.isRds),
+    };
+  });
+
+  const allPts = [reactantPoint, ...nodes.map((n) => ({ x: n.x, y: n.y })), productPoint];
+
+  // Smooth horizontal-tangent cubic Bezier spline connecting reactants → step nodes → products
+  let pathD = `M ${allPts[0].x} ${allPts[0].y}`;
+  for (let i = 0; i < allPts.length - 1; i++) {
+    const p0 = allPts[i];
+    const p1 = allPts[i + 1];
+    const midX = Number(((p0.x + p1.x) / 2).toFixed(1));
+    pathD += ` C ${midX} ${p0.y}, ${midX} ${p1.y}, ${p1.x} ${p1.y}`;
+  }
+
+  const baseY = Number((height - padBottom).toFixed(1));
+  const areaD = `${pathD} L ${productPoint.x} ${baseY} L ${reactantPoint.x} ${baseY} Z`;
+
+  return {
+    width,
+    height,
+    pathD,
+    areaD,
+    reactantPoint,
+    productPoint,
+    nodes,
+  };
 }
 
 export function shuffleCards<T>(cards: readonly T[], rng: () => number = Math.random): T[] {

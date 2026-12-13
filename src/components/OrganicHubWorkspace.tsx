@@ -121,7 +121,7 @@ export const OrganicHubWorkspace: React.FC<OrganicHubWorkspaceProps> = ({
   const [optConc, setOptConc] = useState(0.2);
   const [optPureAlpha, setOptPureAlpha] = useState(50.0);
 
-  const activeCard = REAGENT_FLASHCARDS[flashcardIdx];
+  const activeCard = REAGENT_FLASHCARDS[flashcardIdx] ?? REAGENT_FLASHCARDS[0];
   const isCardMastered = masteredFlashcardIds.includes(activeCard.id);
 
   const filteredReactions = useMemo(() => {
@@ -660,7 +660,10 @@ export const OrganicHubWorkspace: React.FC<OrganicHubWorkspaceProps> = ({
                           type="number"
                           step={0.5}
                           value={optObsAlpha}
-                          onChange={(e) => setOptObsAlpha(Number(e.target.value))}
+                          onChange={(e) => {
+                            const v = parseFloat(e.target.value);
+                            setOptObsAlpha(Number.isFinite(v) ? v : 0);
+                          }}
                           className="w-full h-9 px-3 rounded-lg bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] font-mono-tabular text-[var(--text-primary)]"
                         />
                       </label>
@@ -671,7 +674,10 @@ export const OrganicHubWorkspace: React.FC<OrganicHubWorkspaceProps> = ({
                           step={0.1}
                           min={0.1}
                           value={optLengthDm}
-                          onChange={(e) => setOptLengthDm(Math.max(0.1, Number(e.target.value)))}
+                          onChange={(e) => {
+                            const v = parseFloat(e.target.value);
+                            setOptLengthDm(Number.isFinite(v) ? Math.max(0.1, v) : 0.1);
+                          }}
                           className="w-full h-9 px-3 rounded-lg bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] font-mono-tabular text-[var(--text-primary)]"
                         />
                       </label>
@@ -682,7 +688,10 @@ export const OrganicHubWorkspace: React.FC<OrganicHubWorkspaceProps> = ({
                           step={0.05}
                           min={0.01}
                           value={optConc}
-                          onChange={(e) => setOptConc(Math.max(0.01, Number(e.target.value)))}
+                          onChange={(e) => {
+                            const v = parseFloat(e.target.value);
+                            setOptConc(Number.isFinite(v) ? Math.max(0.01, v) : 0.01);
+                          }}
                           className="w-full h-9 px-3 rounded-lg bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] font-mono-tabular text-[var(--text-primary)]"
                         />
                       </label>
@@ -692,7 +701,10 @@ export const OrganicHubWorkspace: React.FC<OrganicHubWorkspaceProps> = ({
                           type="number"
                           step={1}
                           value={optPureAlpha}
-                          onChange={(e) => setOptPureAlpha(Number(e.target.value))}
+                          onChange={(e) => {
+                            const v = parseFloat(e.target.value);
+                            setOptPureAlpha(Number.isFinite(v) ? v : 0);
+                          }}
                           className="w-full h-9 px-3 rounded-lg bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] font-mono-tabular text-[var(--text-primary)]"
                         />
                       </label>

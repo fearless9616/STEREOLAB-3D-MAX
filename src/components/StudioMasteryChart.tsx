@@ -82,14 +82,17 @@ export const StudioMasteryChart: React.FC<StudioMasteryChartProps> = ({
     organicQuestionCount + inorganicQuestionCount + physicalQuestionCount + flashcardCount;
 
   return (
-    <div className="ios-card p-5 space-y-3.5">
+    <div className="ios-card p-5 sm:p-6 flex-1 flex flex-col justify-between gap-4">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="font-display text-base font-bold text-[var(--text-primary)]">
-            Organic Syllabus &amp; Mastery Curve
+          <p className="text-xs font-medium text-[var(--text-muted)]">
+            03 · Syllabus Progress
+          </p>
+          <h2 className="font-editorial text-xl font-medium text-[var(--text-primary)] mt-0.5">
+            Organic Mastery Curve
           </h2>
-          <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] mt-0.5 min-w-0">
-            <span className="font-semibold text-[var(--text-primary)] truncate">
+          <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] mt-1 min-w-0">
+            <span className="font-medium text-[var(--text-primary)] truncate">
               {active.code} {active.shortTitle}
             </span>
             <span aria-hidden="true" className="shrink-0">·</span>
@@ -101,7 +104,7 @@ export const StudioMasteryChart: React.FC<StudioMasteryChartProps> = ({
         <button
           type="button"
           onClick={onOpenOrganic}
-          className="text-xs font-semibold hover:underline whitespace-nowrap shrink-0 flex items-center gap-0.5 cursor-pointer"
+          className="text-xs font-semibold hover:underline underline-offset-4 whitespace-nowrap shrink-0 flex items-center gap-0.5 cursor-pointer"
           style={{ color: 'var(--accent-primary)' }}
         >
           <span>All 14</span>
@@ -110,7 +113,7 @@ export const StudioMasteryChart: React.FC<StudioMasteryChartProps> = ({
       </div>
 
       {/* Precision SVG Area + Column Graph */}
-      <div className="rounded-xl bg-[var(--bg-surface-muted)]/65 border border-[var(--border-hairline)] p-2.5">
+      <div className="pt-1">
         <svg
           viewBox="0 0 420 154"
           className="w-full h-36 overflow-visible"

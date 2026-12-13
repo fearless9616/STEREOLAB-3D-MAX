@@ -28,6 +28,11 @@ import {
   type ChairEquilibriumResult,
   type ChairRingConfig,
 } from '../chemistry/conformerEngine';
+import {
+  MOLECULAR_LOD_SPECS,
+  selectMolecularLodTier,
+  type MolecularLodTier,
+} from '../chemistry/renderPipeline3D';
 import { triggerSensoryFeedback } from '../services/sensoryFeedback';
 
 export interface CyclohexaneChair3DViewportProps {
@@ -73,6 +78,10 @@ const _vDir = new THREE.Vector3();
 const _vMid = new THREE.Vector3();
 const _vProj = new THREE.Vector3();
 const _quat = new THREE.Quaternion();
+const _quatIdentity = new THREE.Quaternion();
+const _mat4 = new THREE.Matrix4();
+const _scaleVec = new THREE.Vector3();
+const _colorScratch = new THREE.Color();
 
 function detectSoftwareWebGL(): boolean {
   try {
@@ -114,47 +123,28 @@ function createSoftShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createCylinderBond(
-  start: Vec3,
-  end: Vec3,
-  radius: number,
-  geo: THREE.CylinderGeometry,
-  mat: THREE.Material,
-): THREE.Mesh {
-  _vA.set(start.x, start.y, start.z);
-  _vB.set(end.x, end.y, end.z);
-  _vDir.subVectors(_vB, _vA);
-  const len = _vDir.length();
-  const mesh = new THREE.Mesh(geo, mat);
-  if (len > 1e-5) {
-    _vMid.addVectors(_vA, _vB).multiplyScalar(0.5);
-    mesh.position.copy(_vMid);
-    _vDir.divideScalar(len);
-    _quat.setFromUnitVectors(_vUp, _vDir);
-    mesh.quaternion.copy(_quat);
-    mesh.scale.set(radius, len, radius);
-  }
-  return mesh;
+interface InstancedSphereSpec {
+  pos: Vec3;
+  radius: number;
+  colorHex: number;
 }
 
-function addDashedGuide(
-  group: THREE.Group,
+interface InstancedCylinderSpec {
+  start: Vec3;
+  end: Vec3;
+  radius: number;
+  colorHex: number;
+}
+
+function pushDashedGuideSpecs(
+  list: InstancedCylinderSpec[],
   start: Vec3,
   end: Vec3,
-  color: number,
-  cylGeo: THREE.CylinderGeometry,
+  colorHex: number,
   segments = 7,
   radius = 0.036,
   arcLift = 0,
 ): void {
-  const mat = new THREE.MeshStandardMaterial({
-    color,
-    emissive: color,
-    emissiveIntensity: 0.45,
-    roughness: 0.3,
-    metalness: 0.1,
-  });
-
   for (let i = 0; i < segments; i++) {
     const t0 = i / segments + 0.025;
     const t1 = (i + 0.58) / segments;
@@ -163,10 +153,38 @@ function addDashedGuide(
       y: start.y + (end.y - start.y) * t + Math.sin(Math.PI * t) * arcLift,
       z: start.z + (end.z - start.z) * t,
     });
-    const seg = createCylinderBond(sample(t0), sample(t1), radius, cylGeo, mat);
-    seg.userData.disposeMat = true;
-    group.add(seg);
+    list.push({ start: sample(t0), end: sample(t1), radius, colorHex });
   }
+}
+
+function buildInstancedCylinders(
+  specs: InstancedCylinderSpec[],
+  geo: THREE.CylinderGeometry,
+  mat: THREE.Material,
+): THREE.InstancedMesh {
+  const inst = new THREE.InstancedMesh(geo, mat, specs.length);
+  for (let i = 0; i < specs.length; i++) {
+    const s = specs[i];
+    _vA.set(s.start.x, s.start.y, s.start.z);
+    _vB.set(s.end.x, s.end.y, s.end.z);
+    _vDir.subVectors(_vB, _vA);
+    const len = _vDir.length();
+    if (len > 1e-5) {
+      _vMid.addVectors(_vA, _vB).multiplyScalar(0.5);
+      _vDir.divideScalar(len);
+      _quat.setFromUnitVectors(_vUp, _vDir);
+      _scaleVec.set(s.radius, len, s.radius);
+      _mat4.compose(_vMid, _quat, _scaleVec);
+      inst.setMatrixAt(i, _mat4);
+    }
+    inst.setColorAt(i, _colorScratch.setHex(s.colorHex));
+  }
+  inst.instanceMatrix.needsUpdate = true;
+  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+  inst.computeBoundingSphere();
+  inst.frustumCulled = false;
+  inst.userData.disposeMat = true;
+  return inst;
 }
 
 export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProps> = ({
@@ -181,6 +199,7 @@ export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProp
   equilibrium,
   conformerName,
 }) => {
+  const viewportContainerRef = useRef<HTMLDivElement | null>(null);
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const labelsLayerRef = useRef<HTMLDivElement | null>(null);
 
@@ -208,8 +227,11 @@ export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProp
     controls: OrbitControls;
     moleculeGroup: THREE.Group;
     clickTargets: THREE.Object3D[];
-    sphereGeo: THREE.SphereGeometry;
-    cylGeo: THREE.CylinderGeometry;
+    lodSphereGeos: Record<MolecularLodTier, THREE.SphereGeometry>;
+    lodCylGeos: Record<MolecularLodTier, THREE.CylinderGeometry>;
+    lodTrackedSpheres: THREE.Mesh[];
+    lodTrackedCyls: THREE.Mesh[];
+    getCurrentLodTier: () => MolecularLodTier;
     torusGeo: THREE.TorusGeometry;
     isSoftwareGl: boolean;
     transitionGoal: { pos: THREE.Vector3; target: THREE.Vector3 } | null;
@@ -329,10 +351,34 @@ export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProp
     const moleculeGroup = new THREE.Group();
     scene.add(moleculeGroup);
 
-    // Shared reusable geometries
-    const sphereGeo = new THREE.SphereGeometry(1, isSoftwareGl ? 18 : 28, isSoftwareGl ? 14 : 22);
-    const cylGeo = new THREE.CylinderGeometry(1, 1, 1, isSoftwareGl ? 12 : 18);
-    const torusGeo = new THREE.TorusGeometry(0.46, 0.042, 12, 32);
+    // 3-Tier Dynamic LOD shared reusable geometries
+    const lodSphereGeos: Record<MolecularLodTier, THREE.SphereGeometry> = {
+      high: new THREE.SphereGeometry(
+        1,
+        MOLECULAR_LOD_SPECS.high.sphereWidthSegments,
+        MOLECULAR_LOD_SPECS.high.sphereHeightSegments,
+      ),
+      medium: new THREE.SphereGeometry(
+        1,
+        MOLECULAR_LOD_SPECS.medium.sphereWidthSegments,
+        MOLECULAR_LOD_SPECS.medium.sphereHeightSegments,
+      ),
+      low: new THREE.SphereGeometry(
+        1,
+        MOLECULAR_LOD_SPECS.low.sphereWidthSegments,
+        MOLECULAR_LOD_SPECS.low.sphereHeightSegments,
+      ),
+    };
+    const lodCylGeos: Record<MolecularLodTier, THREE.CylinderGeometry> = {
+      high: new THREE.CylinderGeometry(1, 1, 1, MOLECULAR_LOD_SPECS.high.cylinderRadialSegments),
+      medium: new THREE.CylinderGeometry(1, 1, 1, MOLECULAR_LOD_SPECS.medium.cylinderRadialSegments),
+      low: new THREE.CylinderGeometry(1, 1, 1, MOLECULAR_LOD_SPECS.low.cylinderRadialSegments),
+    };
+    const torusGeo = new THREE.TorusGeometry(0.46, 0.042, 10, 28);
+    let currentLodTier: MolecularLodTier = isSoftwareGl ? 'medium' : 'high';
+    const lodTrackedSpheres: THREE.Mesh[] = [];
+    const lodTrackedCyls: THREE.Mesh[] = [];
+    let isPointerDragging = false;
 
     // Full Orbit + Pan + Pinch-Zoom Controls
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -519,8 +565,11 @@ export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProp
       controls,
       moleculeGroup,
       clickTargets: [] as THREE.Object3D[],
-      sphereGeo,
-      cylGeo,
+      lodSphereGeos,
+      lodCylGeos,
+      lodTrackedSpheres,
+      lodTrackedCyls,
+      getCurrentLodTier: () => currentLodTier,
       torusGeo,
       isSoftwareGl,
       transitionGoal: null as { pos: THREE.Vector3; target: THREE.Vector3 } | null,
@@ -634,6 +683,23 @@ export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProp
           needsMoreFrames = true;
         }
 
+        // O(1) Dynamic LOD tier switch on zoom / active drag
+        const camDist = camera.position.distanceTo(controls.target);
+        const nextLod = selectMolecularLodTier({
+          cameraDistance: camDist,
+          atomCount: 24,
+          isInteracting: isPointerDragging || dampingChanged,
+          isSoftwareGl,
+        });
+        if (nextLod !== currentLodTier) {
+          currentLodTier = nextLod;
+          const sGeo = lodSphereGeos[nextLod];
+          const cGeo = lodCylGeos[nextLod];
+          for (const m of lodTrackedSpheres) m.geometry = sGeo;
+          for (const m of lodTrackedCyls) m.geometry = cGeo;
+          viewportContainerRef.current?.setAttribute('data-lod-tier', nextLod);
+        }
+
         renderer.render(scene, camera);
         updateProjectedLabels();
         syncHudCameraMetrics();
@@ -656,15 +722,21 @@ export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProp
 
     // Cancel any scripted camera transition immediately when the user grabs the model
     const onControlsStart = () => {
+      isPointerDragging = true;
       api.transitionGoal = null;
       if (autoSpinRef.current) {
         setAutoSpin(false);
       }
     };
+    const onControlsEnd = () => {
+      isPointerDragging = false;
+      requestRender();
+    };
     const onControlsChange = () => {
       requestRender();
     };
     controls.addEventListener('start', onControlsStart);
+    controls.addEventListener('end', onControlsEnd);
     controls.addEventListener('change', onControlsChange);
 
     // Click/tap raycasting to select ring carbon C1–C6 without interfering with drag-orbit
@@ -693,7 +765,16 @@ export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProp
       raycaster.setFromCamera(pointerNdc, camera);
       const hits = raycaster.intersectObjects(api.clickTargets, false);
       if (hits.length > 0) {
-        const carbonIdx = hits[0].object.userData.carbonIdx;
+        const hit = hits[0];
+        let carbonIdx: number | undefined;
+        if (
+          typeof hit.instanceId === 'number' &&
+          Array.isArray(hit.object.userData?.instanceCarbonIdx)
+        ) {
+          carbonIdx = hit.object.userData.instanceCarbonIdx[hit.instanceId];
+        } else {
+          carbonIdx = hit.object.userData.carbonIdx;
+        }
         if (typeof carbonIdx === 'number') {
           onSelectCarbonRef.current(carbonIdx);
           triggerSensoryFeedback('atomSelect', { element: 'C' });
@@ -744,6 +825,7 @@ export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProp
       clearTimeout(frameId);
       resizeObserver.disconnect();
       controls.removeEventListener('start', onControlsStart);
+      controls.removeEventListener('end', onControlsEnd);
       controls.removeEventListener('change', onControlsChange);
       controls.dispose();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
@@ -758,10 +840,13 @@ export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProp
           if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
           else obj.material.dispose();
         }
+        if (obj instanceof THREE.InstancedMesh) {
+          obj.dispose();
+        }
       });
 
-      sphereGeo.dispose();
-      cylGeo.dispose();
+      Object.values(lodSphereGeos).forEach((g) => g.dispose());
+      Object.values(lodCylGeos).forEach((g) => g.dispose());
       torusGeo.dispose();
       shadowGeo.dispose();
       shadowMat.dispose();
@@ -784,14 +869,23 @@ export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProp
     sceneApiRef.current?.requestRender();
   }, [autoSpin]);
 
-  // Rebuild 3D cyclohexane geometry & guides whenever ring/progress/toggles change (no renderer teardown!)
+  // Rebuild 3D cyclohexane geometry using InstancedMesh batching (3-4 draw calls total!)
   useEffect(() => {
     const api = sceneApiRef.current;
     if (!api) return;
 
-    const { moleculeGroup, sphereGeo, cylGeo, torusGeo } = api;
+    const {
+      moleculeGroup,
+      lodSphereGeos,
+      lodCylGeos,
+      lodTrackedSpheres,
+      lodTrackedCyls,
+      torusGeo,
+    } = api;
+    const tier = api.getCurrentLodTier();
+    const activeSphereGeo = lodSphereGeos[tier];
+    const activeCylGeo = lodCylGeos[tier];
 
-    // Clean out previous frame's meshes & per-frame materials
     while (moleculeGroup.children.length > 0) {
       const child = moleculeGroup.children[0];
       moleculeGroup.remove(child);
@@ -800,153 +894,40 @@ export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProp
           if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
           else obj.material.dispose();
         }
+        if (obj instanceof THREE.InstancedMesh) {
+          obj.dispose();
+        }
       });
     }
     api.clickTargets = [];
+    lodTrackedSpheres.length = 0;
+    lodTrackedCyls.length = 0;
 
     const isBondLine = renderStyle === 'bond-line';
     const isSpaceFill = renderStyle === 'space-filling';
     const nextLabels: ProjectedLabelSpec[] = [];
 
-    // Reusable materials for this rebuild (disposed cleanly on next rebuild via disposeMat flag on owner)
-    const ringBondMat = new THREE.MeshStandardMaterial({
-      color: isBondLine ? 0xe2e8f0 : 0xcbd5e1,
-      emissive: isBondLine ? 0x1e293b : 0x000000,
-      emissiveIntensity: isBondLine ? 0.25 : 0,
-      roughness: 0.26,
-      metalness: 0.3,
-    });
-    const axialBondMat = new THREE.MeshStandardMaterial({
-      color: 0xfb7185,
-      emissive: 0x9f1239,
-      emissiveIntensity: isBondLine ? 0.34 : 0.18,
-      roughness: 0.26,
-      metalness: 0.14,
-    });
-    const eqBondMat = new THREE.MeshStandardMaterial({
-      color: 0x34d399,
-      emissive: 0x065f46,
-      emissiveIntensity: isBondLine ? 0.34 : 0.18,
-      roughness: 0.26,
-      metalness: 0.14,
-    });
-    const upSubBondMat = new THREE.MeshStandardMaterial({
-      color: 0xa78bfa,
-      emissive: 0x5b21b6,
-      emissiveIntensity: 0.36,
-      roughness: 0.24,
-      metalness: 0.16,
-    });
-    const downSubBondMat = new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: 0x0369a1,
-      emissiveIntensity: 0.36,
-      roughness: 0.24,
-      metalness: 0.16,
-    });
-    const subLinkMat = new THREE.MeshStandardMaterial({
-      color: 0x94a3b8,
-      roughness: 0.32,
-      metalness: 0.22,
-    });
-    const ringCarbonMat = new THREE.MeshStandardMaterial({
-      color: isBondLine ? 0x1e293b : 0x334155,
-      emissive: isBondLine ? 0x334155 : 0x000000,
-      emissiveIntensity: isBondLine ? 0.3 : 0,
-      roughness: 0.28,
-      metalness: 0.18,
-    });
-    const selectedCarbonMat = new THREE.MeshStandardMaterial({
-      color: 0x7c5cff,
-      emissive: 0x4c1d95,
-      emissiveIntensity: 0.5,
-      roughness: 0.22,
-      metalness: 0.2,
-    });
-    const haloMat = new THREE.MeshStandardMaterial({
-      color: 0xa78bfa,
-      emissive: 0x7c5cff,
-      emissiveIntensity: 0.58,
-      roughness: 0.2,
-      metalness: 0.1,
-    });
-    const hitProxyMat = new THREE.MeshBasicMaterial({
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-    });
-
-    const elementMats: Record<SubAtom3D['element'], THREE.MeshStandardMaterial> = {
-      C: new THREE.MeshStandardMaterial({
-        color: ELEMENT_VISUALS.C.color,
-        roughness: ELEMENT_VISUALS.C.roughness,
-        metalness: ELEMENT_VISUALS.C.metalness,
-      }),
-      H: new THREE.MeshStandardMaterial({
-        color: ELEMENT_VISUALS.H.color,
-        roughness: ELEMENT_VISUALS.H.roughness,
-        metalness: ELEMENT_VISUALS.H.metalness,
-      }),
-      O: new THREE.MeshStandardMaterial({
-        color: ELEMENT_VISUALS.O.color,
-        roughness: ELEMENT_VISUALS.O.roughness,
-        metalness: ELEMENT_VISUALS.O.metalness,
-      }),
-      F: new THREE.MeshStandardMaterial({
-        color: ELEMENT_VISUALS.F.color,
-        roughness: ELEMENT_VISUALS.F.roughness,
-        metalness: ELEMENT_VISUALS.F.metalness,
-      }),
-      Cl: new THREE.MeshStandardMaterial({
-        color: ELEMENT_VISUALS.Cl.color,
-        roughness: ELEMENT_VISUALS.Cl.roughness,
-        metalness: ELEMENT_VISUALS.Cl.metalness,
-      }),
-      Br: new THREE.MeshStandardMaterial({
-        color: ELEMENT_VISUALS.Br.color,
-        roughness: ELEMENT_VISUALS.Br.roughness,
-        metalness: ELEMENT_VISUALS.Br.metalness,
-      }),
-    };
-
-    const disposeGroup = new THREE.Group();
-    const matAnchor = new THREE.Mesh(
-      sphereGeo,
-      [
-        ringBondMat,
-        axialBondMat,
-        eqBondMat,
-        upSubBondMat,
-        downSubBondMat,
-        subLinkMat,
-        ringCarbonMat,
-        selectedCarbonMat,
-        haloMat,
-        hitProxyMat,
-        ...Object.values(elementMats),
-      ],
-    );
-    matAnchor.visible = false;
-    matAnchor.userData.disposeMat = true;
-    disposeGroup.add(matAnchor);
-    moleculeGroup.add(disposeGroup);
+    const sphereSpecs: InstancedSphereSpec[] = [];
+    const bondSpecs: InstancedCylinderSpec[] = [];
+    const guideSpecs: InstancedCylinderSpec[] = [];
 
     const carbons = frame3D.carbons;
 
     // 1. Ring C-C bonds (6 crisp skeletal segments)
     const ringBondRadius = isSpaceFill ? 0.14 : isBondLine ? 0.086 : 0.105;
+    const ringBondColor = isBondLine ? 0xe2e8f0 : 0xcbd5e1;
     for (let i = 0; i < 6; i++) {
-      const a = carbons[i].position;
-      const b = carbons[(i + 1) % 6].position;
-      const bondMesh = createCylinderBond(a, b, ringBondRadius, cylGeo, ringBondMat);
-      moleculeGroup.add(bondMesh);
+      bondSpecs.push({
+        start: carbons[i].position,
+        end: carbons[(i + 1) % 6].position,
+        radius: ringBondRadius,
+        colorHex: ringBondColor,
+      });
     }
 
     // 2. Ring Carbon Vertices + Selected Halo + Axial/Equatorial H & Extra Substituents
     for (const c of carbons) {
       const isSelected = c.index === selectedCarbonIdx;
-      const cMesh = new THREE.Mesh(sphereGeo, isSelected ? selectedCarbonMat : ringCarbonMat);
-      cMesh.position.set(c.position.x, c.position.y, c.position.z);
       const cRad = isSpaceFill
         ? 0.72
         : isBondLine
@@ -956,27 +937,25 @@ export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProp
           : isSelected
             ? 0.34
             : 0.29;
-      cMesh.scale.setScalar(cRad);
-      cMesh.userData.carbonIdx = c.index;
-      moleculeGroup.add(cMesh);
-
-      if (isBondLine) {
-        // Generous invisible tap target around sleek skeletal vertex so selecting C1-C6 on touch is effortless
-        const hitMesh = new THREE.Mesh(sphereGeo, hitProxyMat);
-        hitMesh.position.set(c.position.x, c.position.y, c.position.z);
-        hitMesh.scale.setScalar(0.42);
-        hitMesh.userData.carbonIdx = c.index;
-        moleculeGroup.add(hitMesh);
-        api.clickTargets.push(hitMesh);
-      } else {
-        api.clickTargets.push(cMesh);
-      }
+      sphereSpecs.push({
+        pos: c.position,
+        radius: cRad,
+        colorHex: isSelected ? 0x7c5cff : isBondLine ? 0x334155 : 0x475569,
+      });
 
       if (isSelected) {
+        const haloMat = new THREE.MeshStandardMaterial({
+          color: 0xa78bfa,
+          emissive: 0x7c5cff,
+          emissiveIntensity: 0.58,
+          roughness: 0.2,
+          metalness: 0.1,
+        });
         const halo = new THREE.Mesh(torusGeo, haloMat);
         halo.position.set(c.position.x, c.position.y, c.position.z);
         halo.rotation.x = Math.PI / 2;
         halo.scale.setScalar(isSpaceFill ? 1.8 : isBondLine ? 0.76 : 1.0);
+        halo.userData.disposeMat = true;
         moleculeGroup.add(halo);
       }
 
@@ -994,7 +973,6 @@ export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProp
         });
       }
 
-      // Render both UP and DOWN bonds (Bond-Line 3D classic chair OR Ball & Stick / Space-Fill)
       const renderBranch = (
         groupId: typeof c.upGroup,
         dir: Vec3,
@@ -1006,19 +984,21 @@ export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProp
         const visible = isSub || (role === 'axial' ? showAxial : showEquatorial);
         if (!visible) return;
 
-        const roleMat = role === 'axial' ? axialBondMat : eqBondMat;
+        const roleColor = role === 'axial' ? 0xfb7185 : 0x34d399;
 
         if (isBondLine) {
           if (!isSub) {
-            // Classic skeletal axial/equatorial C-H line with clean rounded cap and a/e tip label (no bulky white H ball)
-            const hBond = createCylinderBond(c.position, endPos, 0.044, cylGeo, roleMat);
-            moleculeGroup.add(hBond);
-
-            const cap = new THREE.Mesh(sphereGeo, roleMat);
-            cap.position.set(endPos.x, endPos.y, endPos.z);
-            cap.scale.setScalar(0.068);
-            moleculeGroup.add(cap);
-
+            bondSpecs.push({
+              start: c.position,
+              end: endPos,
+              radius: 0.044,
+              colorHex: roleColor,
+            });
+            sphereSpecs.push({
+              pos: endPos,
+              radius: 0.068,
+              colorHex: roleColor,
+            });
             nextLabels.push({
               id: `h-${c.index}-${role}`,
               text: role === 'axial' ? 'a' : 'e',
@@ -1030,24 +1010,25 @@ export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProp
               kind: role === 'axial' ? 'h-axial' : 'h-eq',
             });
           } else {
-            // Classic UP (violet) / DOWN (sky-cyan) substituent bond line ending in crisp axial/equatorial marker + formula badge
             const subTip: Vec3 = {
               x: c.position.x + dir.x * 1.48,
               y: c.position.y + dir.y * 1.48,
               z: c.position.z + dir.z * 1.48,
             };
-            const faceBondMat = face === 'up' ? upSubBondMat : downSubBondMat;
-            const subBond = createCylinderBond(c.position, subTip, 0.068, cylGeo, faceBondMat);
-            moleculeGroup.add(subBond);
-
+            bondSpecs.push({
+              start: c.position,
+              end: subTip,
+              radius: 0.068,
+              colorHex: face === 'up' ? 0xa78bfa : 0x38bdf8,
+            });
             const groupMeta = CHAIR_GROUP_LIBRARY[groupId];
             const beadRad =
               groupId === 'tBu' ? 0.27 : groupId === 'Ph' || groupId === 'COOH' ? 0.23 : 0.19;
-            const bead = new THREE.Mesh(sphereGeo, roleMat);
-            bead.position.set(subTip.x, subTip.y, subTip.z);
-            bead.scale.setScalar(beadRad);
-            moleculeGroup.add(bead);
-
+            sphereSpecs.push({
+              pos: subTip,
+              radius: beadRad,
+              colorHex: roleColor,
+            });
             nextLabels.push({
               id: `sub-${c.index}-${role}`,
               text: `${groupMeta.formula} (${role === 'axial' ? 'a' : 'e'})`,
@@ -1062,49 +1043,42 @@ export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProp
           return;
         }
 
-        // Full 3D Ball & Stick / Space-Filling multi-atom substituent clusters
         const subAtoms = buildSubstituent3DAtoms(groupId, c.position, dir);
-
-        const primaryBond = createCylinderBond(
-          c.position,
-          subAtoms[0].position,
-          isSub ? 0.088 : 0.064,
-          cylGeo,
-          roleMat,
-        );
-        moleculeGroup.add(primaryBond);
+        bondSpecs.push({
+          start: c.position,
+          end: subAtoms[0].position,
+          radius: isSub ? 0.088 : 0.064,
+          colorHex: roleColor,
+        });
 
         for (let sIdx = 1; sIdx < subAtoms.length; sIdx++) {
           const sa = subAtoms[sIdx];
           if (sa.parentIndex >= 0 && sa.parentIndex < subAtoms.length) {
-            const internalBond = createCylinderBond(
-              subAtoms[sa.parentIndex].position,
-              sa.position,
-              0.056,
-              cylGeo,
-              subLinkMat,
-            );
-            moleculeGroup.add(internalBond);
+            bondSpecs.push({
+              start: subAtoms[sa.parentIndex].position,
+              end: sa.position,
+              radius: 0.056,
+              colorHex: 0x94a3b8,
+            });
           }
         }
         if (groupId === 'Ph' && subAtoms.length >= 6) {
-          const closingBond = createCylinderBond(
-            subAtoms[5].position,
-            subAtoms[0].position,
-            0.056,
-            cylGeo,
-            subLinkMat,
-          );
-          moleculeGroup.add(closingBond);
+          bondSpecs.push({
+            start: subAtoms[5].position,
+            end: subAtoms[0].position,
+            radius: 0.056,
+            colorHex: 0x94a3b8,
+          });
         }
 
         for (let sIdx = 0; sIdx < subAtoms.length; sIdx++) {
           const sa = subAtoms[sIdx];
           const vis = ELEMENT_VISUALS[sa.element];
-          const sphere = new THREE.Mesh(sphereGeo, elementMats[sa.element]);
-          sphere.position.set(sa.position.x, sa.position.y, sa.position.z);
-          sphere.scale.setScalar(isSpaceFill ? vis.vdwRadius : vis.ballRadius);
-          moleculeGroup.add(sphere);
+          sphereSpecs.push({
+            pos: sa.position,
+            radius: isSpaceFill ? vis.vdwRadius : vis.ballRadius,
+            colorHex: vis.color,
+          });
         }
 
         const tip = subAtoms[0].position;
@@ -1145,7 +1119,6 @@ export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProp
 
       let renderedHBond = false;
 
-      // Intramolecular 1,3-Diaxial O-H···O Hydrogen Bond Bridge
       if (isNearChair1 && equilibrium.hasDiaxialHBondChair1) {
         const upDonors = [0, 2, 4].filter((i) => CHAIR_GROUP_LIBRARY[ring[i].up].hBondDonor);
         const dnDonors = [1, 3, 5].filter((i) => CHAIR_GROUP_LIBRARY[ring[i].down].hBondDonor);
@@ -1156,7 +1129,7 @@ export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProp
               ? [carbons[dnDonors[0]].downEnd, carbons[dnDonors[1]].downEnd]
               : null;
         if (pair) {
-          addDashedGuide(moleculeGroup, pair[0], pair[1], 0x34d399, cylGeo, 7, 0.044, 0.22);
+          pushDashedGuideSpecs(guideSpecs, pair[0], pair[1], 0x34d399, 7, 0.044, 0.22);
           nextLabels.push({
             id: 'hbond-callout',
             text: '1,3-Diaxial H-Bond (−13.0 kJ/mol)',
@@ -1179,7 +1152,7 @@ export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProp
               ? [carbons[dnDonors[0]].downEnd, carbons[dnDonors[1]].downEnd]
               : null;
         if (pair) {
-          addDashedGuide(moleculeGroup, pair[0], pair[1], 0x34d399, cylGeo, 7, 0.044, 0.22);
+          pushDashedGuideSpecs(guideSpecs, pair[0], pair[1], 0x34d399, 7, 0.044, 0.22);
           nextLabels.push({
             id: 'hbond-callout',
             text: '1,3-Diaxial H-Bond (−13.0 kJ/mol)',
@@ -1194,7 +1167,6 @@ export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProp
         }
       }
 
-      // 1,3-Diaxial Steric Clash Guides for any axial non-H substituent
       if (!renderedHBond && showAxial && (isNearChair1 || isNearChair2)) {
         const upperAxialIndices = isNearChair1 ? [0, 2, 4] : [1, 3, 5];
         const lowerAxialIndices = isNearChair1 ? [1, 3, 5] : [0, 2, 4];
@@ -1206,16 +1178,7 @@ export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProp
           const originEnd = carbons[upperSubstituted].upEnd;
           const peers = upperAxialIndices.filter((i) => i !== upperSubstituted);
           for (const peerIdx of peers) {
-            addDashedGuide(
-              moleculeGroup,
-              originEnd,
-              carbons[peerIdx].upEnd,
-              0xfbbf24,
-              cylGeo,
-              6,
-              0.034,
-              0.18,
-            );
+            pushDashedGuideSpecs(guideSpecs, originEnd, carbons[peerIdx].upEnd, 0xfbbf24, 6, 0.034, 0.18);
           }
           nextLabels.push({
             id: 'clash-upper',
@@ -1227,16 +1190,7 @@ export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProp
           const originEnd = carbons[lowerSubstituted].downEnd;
           const peers = lowerAxialIndices.filter((i) => i !== lowerSubstituted);
           for (const peerIdx of peers) {
-            addDashedGuide(
-              moleculeGroup,
-              originEnd,
-              carbons[peerIdx].downEnd,
-              0xfbbf24,
-              cylGeo,
-              6,
-              0.034,
-              -0.18,
-            );
+            pushDashedGuideSpecs(guideSpecs, originEnd, carbons[peerIdx].downEnd, 0xfbbf24, 6, 0.034, -0.18);
           }
           nextLabels.push({
             id: 'clash-lower',
@@ -1247,11 +1201,10 @@ export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProp
         }
       }
 
-      // Flagpole H···H Steric Repulsion in Boat Conformation
       if (isNearBoat) {
         const c1Tip = carbons[0].upEnd;
         const c4Tip = carbons[3].upEnd;
-        addDashedGuide(moleculeGroup, c1Tip, c4Tip, 0xfb7185, cylGeo, 6, 0.044, 0.34);
+        pushDashedGuideSpecs(guideSpecs, c1Tip, c4Tip, 0xfb7185, 6, 0.044, 0.34);
         nextLabels.push({
           id: 'flagpole-callout',
           text: 'Flagpole H···H Repulsion',
@@ -1265,6 +1218,79 @@ export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProp
       }
     }
 
+    // Emit 3 batched InstancedMeshes (Spheres + Bonds + Guides) + 1 invisible Hit InstancedMesh for C1-C6
+    if (sphereSpecs.length > 0) {
+      const sphereInstMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.28,
+        metalness: 0.14,
+      });
+      const sphereInst = new THREE.InstancedMesh(activeSphereGeo, sphereInstMat, sphereSpecs.length);
+      for (let i = 0; i < sphereSpecs.length; i++) {
+        const s = sphereSpecs[i];
+        _vA.set(s.pos.x, s.pos.y, s.pos.z);
+        _scaleVec.setScalar(s.radius);
+        _mat4.compose(_vA, _quatIdentity, _scaleVec);
+        sphereInst.setMatrixAt(i, _mat4);
+        sphereInst.setColorAt(i, _colorScratch.setHex(s.colorHex));
+      }
+      sphereInst.instanceMatrix.needsUpdate = true;
+      if (sphereInst.instanceColor) sphereInst.instanceColor.needsUpdate = true;
+      sphereInst.computeBoundingSphere();
+      sphereInst.frustumCulled = false;
+      sphereInst.userData.disposeMat = true;
+      lodTrackedSpheres.push(sphereInst);
+      moleculeGroup.add(sphereInst);
+    }
+
+    if (bondSpecs.length > 0) {
+      const bondInstMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.26,
+        metalness: 0.22,
+      });
+      const bondInst = buildInstancedCylinders(bondSpecs, activeCylGeo, bondInstMat);
+      lodTrackedCyls.push(bondInst);
+      moleculeGroup.add(bondInst);
+    }
+
+    if (guideSpecs.length > 0) {
+      const guideInstMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        emissive: 0x334155,
+        emissiveIntensity: 0.45,
+        roughness: 0.28,
+        metalness: 0.1,
+      });
+      const guideInst = buildInstancedCylinders(guideSpecs, activeCylGeo, guideInstMat);
+      lodTrackedCyls.push(guideInst);
+      moleculeGroup.add(guideInst);
+    }
+
+    // 1 InstancedMesh for all 6 ring carbon tap targets
+    const hitMat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const hitInst = new THREE.InstancedMesh(lodSphereGeos.low, hitMat, carbons.length);
+    const carbonIndices: number[] = [];
+    for (let i = 0; i < carbons.length; i++) {
+      const c = carbons[i];
+      _vA.set(c.position.x, c.position.y, c.position.z);
+      _scaleVec.setScalar(isSpaceFill ? 0.72 : 0.44);
+      _mat4.compose(_vA, _quatIdentity, _scaleVec);
+      hitInst.setMatrixAt(i, _mat4);
+      carbonIndices.push(c.index);
+    }
+    hitInst.instanceMatrix.needsUpdate = true;
+    hitInst.computeBoundingSphere();
+    hitInst.frustumCulled = false;
+    hitInst.userData = { disposeMat: true, instanceCarbonIdx: carbonIndices };
+    moleculeGroup.add(hitInst);
+    api.clickTargets.push(hitInst);
+
+    viewportContainerRef.current?.setAttribute('data-lod-tier', tier);
     labelsSpecRef.current = nextLabels;
     api.requestRender();
   }, [
@@ -1307,10 +1333,13 @@ export const CyclohexaneChair3DViewport: React.FC<CyclohexaneChair3DViewportProp
 
   return (
     <div
+      ref={viewportContainerRef}
       data-testid="chair-3d-viewport"
       data-camera-pose={cameraReadout}
       data-hand-mode={handMode}
       data-render-style={renderStyle}
+      data-instanced="true"
+      data-lod-tier="high"
       className="rounded-xl bg-[#090B16] border border-white/10 overflow-hidden flex flex-col"
     >
       {/* Top 3D Manipulation Bar: Hand Mode (Orbit / Move), Zoom Controls & Style */}

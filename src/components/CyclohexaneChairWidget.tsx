@@ -11,6 +11,7 @@ import {
   RotateCcw,
   Sparkles,
   Thermometer,
+  X,
 } from 'lucide-react';
 import {
   CHAIR_GROUP_LIBRARY,
@@ -71,6 +72,7 @@ export const CyclohexaneChairWidget: React.FC = () => {
   const [showDiaxialGuides, setShowDiaxialGuides] = useState<boolean>(true);
   const [showCarbonNumbers, setShowCarbonNumbers] = useState<boolean>(true);
   const [announcement, setAnnouncement] = useState<string>('');
+  const [stableNotice, setStableNotice] = useState<string | null>(null);
 
   const directionRef = useRef<1 | -1>(1);
   const targetStopRef = useRef<number | null>(null);
@@ -169,12 +171,14 @@ export const CyclohexaneChairWidget: React.FC = () => {
     setIsPlaying(false);
     targetStopRef.current = null;
     setSelectedCarbonIdx(0);
+    setStableNotice(null);
     setAnnouncement(`Loaded preset ${preset.title}. Favored conformer: ${evaluateMultiChairEquilibrium(preset.ring, tempK).favoredChair}.`);
     triggerSensoryFeedback('stereoFlip');
   };
 
   const updateCarbonBond = (carbonIdx: number, dir: 'up' | 'down', groupId: ChairGroupId) => {
     setPresetId('custom');
+    setStableNotice(null);
     setRing((prev) => {
       const next = cloneRing(prev);
       next[carbonIdx] = { ...next[carbonIdx], [dir]: groupId };
@@ -186,6 +190,7 @@ export const CyclohexaneChairWidget: React.FC = () => {
 
   const swapSelectedCarbonBonds = () => {
     setPresetId('custom');
+    setStableNotice(null);
     setRing((prev) => {
       const next = cloneRing(prev);
       const cur = next[selectedCarbonIdx];
@@ -198,6 +203,7 @@ export const CyclohexaneChairWidget: React.FC = () => {
 
   const clearRingToUnsubstituted = () => {
     setPresetId('custom');
+    setStableNotice(null);
     setRing(createEmptyChairRing());
     setAnnouncement('Cleared all ring substituents back to unsubstituted cyclohexane.');
     triggerSensoryFeedback('stereoFlip');
@@ -209,6 +215,41 @@ export const CyclohexaneChairWidget: React.FC = () => {
     targetStopRef.current = dest;
     setIsPlaying(true);
     setAnnouncement(`Flipping cyclohexane ring toward ${dest === 100 ? 'Chair 2' : 'Chair 1'}.`);
+    triggerSensoryFeedback('stereoFlip');
+  };
+
+  const handleMostStableChair = () => {
+    const dest =
+      equilibrium.favoredChair === 'Chair 1'
+        ? 0
+        : equilibrium.favoredChair === 'Chair 2'
+          ? 100
+          : progress < 50
+            ? 0
+            : 100;
+    if (Math.abs(progress - dest) <= 2) {
+      setIsPlaying(false);
+      targetStopRef.current = null;
+      setProgress(dest);
+    } else {
+      directionRef.current = dest > progress ? 1 : -1;
+      targetStopRef.current = dest;
+      setIsPlaying(true);
+    }
+    const hasHBond =
+      (dest === 0 && equilibrium.hasDiaxialHBondChair1) ||
+      (dest === 100 && equilibrium.hasDiaxialHBondChair2);
+    const pctFavored = dest === 0 ? equilibrium.chair1Pct : equilibrium.chair2Pct;
+    const strainFavored =
+      dest === 0 ? equilibrium.chair1StrainKjMol : equilibrium.chair2StrainKjMol;
+    const deltaG = Math.abs(equilibrium.deltaGKjMol);
+    const reason = hasHBond
+      ? `JEE Exception: Intramolecular 1,3-diaxial O–H···O H-bond (−13.0 kJ/mol) locks ${equilibrium.favoredChair} (${pctFavored.toFixed(1)}% at ${tempK}K).`
+      : equilibrium.favoredChair === 'Degenerate (50 / 50)'
+        ? `Both chair conformers are degenerate (50:50 equilibrium, ${strainFavored.toFixed(1)} kJ/mol).`
+        : `${equilibrium.favoredChair} minimizes 1,3-diaxial steric strain (ΔG = −${deltaG.toFixed(1)} kJ/mol · ${pctFavored.toFixed(1)}% at ${tempK}K).`;
+    setStableNotice(reason);
+    setAnnouncement(`Snapped to most stable chair conformer. ${reason}`);
     triggerSensoryFeedback('stereoFlip');
   };
 
@@ -405,6 +446,15 @@ export const CyclohexaneChairWidget: React.FC = () => {
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
+                onClick={handleMostStableChair}
+                data-testid="chair-most-stable-btn"
+                className="h-8 px-2.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/50 text-xs font-semibold text-emerald-700 dark:text-[#34D399] flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Most Stable</span>
+              </button>
+              <button
+                type="button"
                 onClick={handleOneClickFlip}
                 data-testid="chair-flip-btn"
                 style={{
@@ -437,6 +487,23 @@ export const CyclohexaneChairWidget: React.FC = () => {
               </select>
             </div>
           </div>
+
+          {stableNotice && (
+            <div
+              data-testid="chair-most-stable-banner"
+              className="flex items-start justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-500/12 border border-emerald-500/40 text-xs text-emerald-800 dark:text-emerald-200"
+            >
+              <span className="leading-snug">{stableNotice}</span>
+              <button
+                type="button"
+                onClick={() => setStableNotice(null)}
+                aria-label="Dismiss stability explanation"
+                className="text-emerald-700 dark:text-emerald-300 hover:opacity-80 shrink-0 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           {/* Bond & Guide Visibility Toggles */}
           <div className="flex flex-wrap items-center gap-1.5">

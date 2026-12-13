@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -15,6 +15,7 @@ import {
   GitBranch,
   Layers,
   Loader2,
+  Lock,
   MessageSquare,
   PanelRightClose,
   PanelRightOpen,
@@ -30,6 +31,7 @@ import {
   TableProperties,
   Trash2,
   Undo2,
+  Unlock,
   Wrench,
   X,
 } from 'lucide-react';
@@ -58,10 +60,24 @@ import {
   ISOMER_FAMILIES,
   LACTIC_ACID_R,
   METHANE_CORE,
+  STABLE_STRUCTURE_CATALOG,
   STARTER_PRESETS,
   TRANS_2_BUTENE,
 } from '../chemistry/presets';
 import { analyzeCondensedFormula } from '../chemistry/condensedFormula';
+import { analyzeMolecularEffects3D } from '../chemistry/molecularEffects3D';
+import {
+  computeMostStableStructure,
+  type MostStableResult,
+} from '../chemistry/stabilityOptimizer';
+import {
+  bondLengthConstraintId,
+  listMoleculeAngleCandidates,
+  removeGeometryConstraint,
+  toggleGeometryConstraintLock,
+  upsertBondAngleConstraint,
+  upsertBondLengthConstraint,
+} from '../chemistry/geometryConstraints';
 import type { ArOrbitalMode } from '../chemistry/arProjection';
 import {
   isByokRequiredError,
@@ -122,6 +138,9 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
     Boolean(molecule.symmetryPlanes && molecule.symmetryPlanes.length > 0),
   );
   const [showHydrogens, setShowHydrogens] = useState(true);
+  const [showEffects, setShowEffects] = useState(true);
+  const [stabilityBanner, setStabilityBanner] = useState<MostStableResult | null>(null);
+  const skipBannerClearRef = useRef(false);
 
   // Sleek Dock & Drawer States (unobstructed 3D stage by default!)
   const [dockTab, setDockTab] = useState<DockTab>('studio');
@@ -151,8 +170,15 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
 
   // Builder state
   const [pieceCategory, setPieceCategory] = useState<BuilderPiece['category']>('functional');
+  const [builderShowLocks, setBuilderShowLocks] = useState(false);
   const [attachOrder, setAttachOrder] = useState<1 | 2 | 3>(1);
   const [attachStereo, setAttachStereo] = useState<BondStereo>('NONE');
+
+  // Bond length & angle constraint editor state
+  const [selectedBondKeyForLock, setSelectedBondKeyForLock] = useState<string>('');
+  const [targetLengthInput, setTargetLengthInput] = useState<string>('1.540');
+  const [selectedAngleIdForLock, setSelectedAngleIdForLock] = useState<string>('');
+  const [targetAngleInput, setTargetAngleInput] = useState<string>('109.5');
 
   // Ruler & Mirror states
   const [rulerMode, setRulerMode] = useState(false);
@@ -203,6 +229,11 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
     [molecule, annotatedAtoms, localStereo],
   );
 
+  const effectsReport = useMemo(
+    () => analyzeMolecularEffects3D(displayMolecule),
+    [displayMolecule],
+  );
+
   useEffect(() => {
     setAiAnalysis(null);
     setAiError(null);
@@ -213,8 +244,16 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
     setTutorAnswer(null);
     setTutorNeedsKey(false);
     setSelectedAtomId(null);
+    setSelectedBond(null);
+    setSelectedBondKeyForLock('');
+    setSelectedAngleIdForLock('');
     setRulerAtomIds([]);
     setShowSymmetry(Boolean(molecule.symmetryPlanes && molecule.symmetryPlanes.length > 0));
+    if (skipBannerClearRef.current) {
+      skipBannerClearRef.current = false;
+    } else {
+      setStabilityBanner(null);
+    }
   }, [molecule.id]);
 
   const selectedAtom = useMemo(
@@ -258,6 +297,88 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
     }
     return `${a1.element}${a1.id}–${a2.element}${a2.id}: ${d12} Å`;
   }, [rulerAtomIds, displayMolecule.atoms]);
+
+  const bondCandidates = useMemo(() => {
+    const atomMap = new Map(displayMolecule.atoms.map((a) => [a.id, a]));
+    return displayMolecule.bonds
+      .map((b) => {
+        const a1 = atomMap.get(b.fromId);
+        const a2 = atomMap.get(b.toId);
+        if (!a1 || !a2) return null;
+        const sym = b.order === 3 ? '≡' : b.order === 2 ? '=' : '–';
+        const dist = measureDistance(a1, a2);
+        const isHeavy = a1.element !== 'H' && a2.element !== 'H';
+        return {
+          id: bondLengthConstraintId(b.fromId, b.toId),
+          fromId: b.fromId,
+          toId: b.toId,
+          label: `${a1.element}#${a1.id}${sym}${a2.element}#${a2.id}`,
+          currentDist: dist,
+          isHeavy,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x))
+      .sort((a, b) => Number(b.isHeavy) - Number(a.isHeavy));
+  }, [displayMolecule.atoms, displayMolecule.bonds]);
+
+  const angleCandidates = useMemo(
+    () => listMoleculeAngleCandidates(displayMolecule.atoms, displayMolecule.bonds, selectedAtomId),
+    [displayMolecule.atoms, displayMolecule.bonds, selectedAtomId],
+  );
+
+  const activeLengthConstraints = displayMolecule.constraints?.bondLengths ?? [];
+  const activeAngleConstraints = displayMolecule.constraints?.bondAngles ?? [];
+  const activeLockedCount =
+    activeLengthConstraints.filter((c) => c.locked).length +
+    activeAngleConstraints.filter((c) => c.locked).length;
+  const totalConstraintsCount =
+    activeLengthConstraints.length + activeAngleConstraints.length;
+
+  // Sync bond selection & default targets when bonds/angles/ruler change
+  useEffect(() => {
+    if (selectedBond) {
+      const key = bondLengthConstraintId(selectedBond.fromId, selectedBond.toId);
+      const match = bondCandidates.find((c) => c.id === key);
+      if (match) {
+        setSelectedBondKeyForLock(match.id);
+        const existing = activeLengthConstraints.find((c) => c.id === match.id);
+        setTargetLengthInput((existing?.targetAngstrom ?? match.currentDist).toFixed(3));
+        return;
+      }
+    }
+    const currentValid = bondCandidates.find((c) => c.id === selectedBondKeyForLock);
+    if (!currentValid && bondCandidates.length > 0) {
+      const first = bondCandidates[0];
+      setSelectedBondKeyForLock(first.id);
+      const existing = activeLengthConstraints.find((c) => c.id === first.id);
+      setTargetLengthInput((existing?.targetAngstrom ?? first.currentDist).toFixed(3));
+    }
+  }, [selectedBond, bondCandidates, selectedBondKeyForLock, activeLengthConstraints]);
+
+  useEffect(() => {
+    if (rulerAtomIds.length === 3) {
+      const [aId, vId, cId] = rulerAtomIds;
+      const match = angleCandidates.find(
+        (cand) =>
+          cand.vertexId === vId &&
+          ((cand.atomAId === aId && cand.atomCId === cId) ||
+            (cand.atomAId === cId && cand.atomCId === aId)),
+      );
+      if (match) {
+        setSelectedAngleIdForLock(match.id);
+        const existing = activeAngleConstraints.find((c) => c.id === match.id);
+        setTargetAngleInput((existing?.targetDeg ?? match.currentDeg).toFixed(1));
+        return;
+      }
+    }
+    const currentValid = angleCandidates.find((c) => c.id === selectedAngleIdForLock);
+    if (!currentValid && angleCandidates.length > 0) {
+      const first = angleCandidates[0];
+      setSelectedAngleIdForLock(first.id);
+      const existing = activeAngleConstraints.find((c) => c.id === first.id);
+      setTargetAngleInput((existing?.targetDeg ?? first.currentDeg).toFixed(1));
+    }
+  }, [rulerAtomIds, angleCandidates, selectedAngleIdForLock, activeAngleConstraints]);
 
   const handleSelectAtom = (atomId: number | null) => {
     setSelectedBond(null);
@@ -325,6 +446,94 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
     const updated = flipAlkeneCisTrans(displayMolecule);
     triggerSensoryFeedback('stereoFlip');
     setShowHybridPlanes(true);
+    onChangeMolecule(updated, true);
+  };
+
+  const handleMostStableStructure = () => {
+    const result = computeMostStableStructure(displayMolecule, STABLE_STRUCTURE_CATALOG);
+    setStabilityBanner(result);
+    setShowEffects(true);
+    triggerSensoryFeedback('stereoFlip');
+    if (result.changed) {
+      skipBannerClearRef.current = true;
+      onChangeMolecule(result.optimizedMolecule, true);
+    }
+  };
+
+  const handleLockBondLength = (
+    explicitFromId?: number,
+    explicitToId?: number,
+    explicitTarget?: number,
+  ) => {
+    const cand =
+      explicitFromId !== undefined && explicitToId !== undefined
+        ? bondCandidates.find(
+            (c) =>
+              (c.fromId === explicitFromId && c.toId === explicitToId) ||
+              (c.fromId === explicitToId && c.toId === explicitFromId),
+          ) ?? {
+            fromId: explicitFromId,
+            toId: explicitToId,
+            currentDist: Number(targetLengthInput) || 1.54,
+          }
+        : bondCandidates.find((c) => c.id === selectedBondKeyForLock) ?? bondCandidates[0];
+    if (!cand) return;
+
+    const parsed =
+      explicitTarget !== undefined
+        ? explicitTarget
+        : Number.parseFloat(targetLengthInput);
+    const targetVal = Number.isFinite(parsed) ? parsed : cand.currentDist;
+    const updated = upsertBondLengthConstraint(
+      displayMolecule,
+      cand.fromId,
+      cand.toId,
+      targetVal,
+      true,
+    );
+    const updatedConstraint = updated.constraints?.bondLengths.find(
+      (c) => c.id === bondLengthConstraintId(cand.fromId, cand.toId),
+    );
+    if (updatedConstraint) {
+      setTargetLengthInput(updatedConstraint.targetAngstrom.toFixed(3));
+    }
+    triggerSensoryFeedback('rulerMeasure');
+    onChangeMolecule(updated, true);
+  };
+
+  const handleLockBondAngle = (explicitDeg?: number) => {
+    const cand =
+      angleCandidates.find((c) => c.id === selectedAngleIdForLock) ?? angleCandidates[0];
+    if (!cand) return;
+
+    const parsed =
+      explicitDeg !== undefined ? explicitDeg : Number.parseFloat(targetAngleInput);
+    const targetDeg = Number.isFinite(parsed) ? parsed : cand.currentDeg;
+    const updated = upsertBondAngleConstraint(
+      displayMolecule,
+      cand.atomAId,
+      cand.vertexId,
+      cand.atomCId,
+      targetDeg,
+      true,
+    );
+    const updatedConstraint = updated.constraints?.bondAngles.find((c) => c.id === cand.id);
+    if (updatedConstraint) {
+      setTargetAngleInput(updatedConstraint.targetDeg.toFixed(1));
+    }
+    triggerSensoryFeedback('rulerMeasure');
+    onChangeMolecule(updated, true);
+  };
+
+  const handleToggleConstraintLock = (kind: 'length' | 'angle', id: string) => {
+    const updated = toggleGeometryConstraintLock(displayMolecule, kind, id);
+    triggerSensoryFeedback('atomSelect');
+    onChangeMolecule(updated, true);
+  };
+
+  const handleRemoveConstraint = (kind: 'length' | 'angle', id: string) => {
+    const updated = removeGeometryConstraint(displayMolecule, kind, id);
+    triggerSensoryFeedback('atomDelete');
     onChangeMolecule(updated, true);
   };
 
@@ -513,7 +722,7 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
               const found = STARTER_PRESETS.find((p) => p.id === e.target.value);
               if (found) onChangeMolecule({ ...found }, true);
             }}
-            className="h-8 px-2 sm:px-2.5 rounded-lg bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] text-xs font-semibold text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)] min-w-0 flex-1 sm:flex-none max-w-[138px] sm:max-w-[195px] truncate cursor-pointer"
+            className="h-8 px-2 sm:px-2.5 rounded-lg bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] text-xs font-semibold text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)] min-w-0 flex-1 sm:flex-none max-w-[126px] sm:max-w-[195px] truncate cursor-pointer"
           >
             {!STARTER_PRESETS.some((p) => p.id === displayMolecule.id) && (
               <option value="custom">Custom Structure</option>
@@ -570,6 +779,18 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
 
           <button
             type="button"
+            onClick={handleMostStableStructure}
+            data-testid="most-stable-structure-btn"
+            aria-label="Find and load most stable structure"
+            className="h-8 px-2 sm:px-3 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/50 text-xs font-semibold text-emerald-700 dark:text-[#34D399] flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">Most Stable</span>
+            <span className="sm:hidden">Stable</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setArOpen(true)}
             data-testid="open-ar-desk-btn"
             aria-label="Launch Augmented Reality Desk Overlay"
@@ -584,6 +805,7 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
             type="button"
             onClick={() => setChartOpen(true)}
             data-testid="open-condensed-chart-btn"
+            aria-label="Open condensed formula chart"
             className="h-8 px-2 sm:px-3 rounded-lg bg-[var(--bg-surface-muted)] hover:border-[var(--accent-primary)] border border-[var(--border-hairline)] text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
           >
             <TableProperties
@@ -591,7 +813,7 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
               style={{ color: 'var(--accent-primary)' }}
             />
             <span className="hidden md:inline">Condensed Chart</span>
-            <span className="md:hidden">Chart</span>
+            <span className="hidden sm:inline md:hidden">Chart</span>
           </button>
 
           <button
@@ -655,6 +877,7 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                 showChiral={showChiral}
                 showSymmetry={showSymmetry}
                 showHydrogens={showHydrogens}
+                showEffects={showEffects}
                 rulerAtomIds={rulerAtomIds}
                 mirrorOverlay={{
                   enabled: mirrorEnabled,
@@ -717,16 +940,60 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                   const a1 = displayMolecule.atoms.find((a) => a.id === selectedBond.fromId);
                   const a2 = displayMolecule.atoms.find((a) => a.id === selectedBond.toId);
                   const sym = selectedBond.order === 3 ? '≡' : selectedBond.order === 2 ? '=' : '–';
-                  const dist = a1 && a2 ? `${measureDistance(a1, a2)} Å` : '';
+                  const distNum = a1 && a2 ? measureDistance(a1, a2) : null;
+                  const dist = distNum !== null ? `${distNum} Å` : '';
+                  const lockId = bondLengthConstraintId(selectedBond.fromId, selectedBond.toId);
+                  const existingLock = activeLengthConstraints.find((c) => c.id === lockId);
+                  const isLocked = Boolean(existingLock?.locked);
                   return (
-                    <span
-                      data-testid="selected-bond-readout"
-                      className="font-mono-tabular text-[11px] font-semibold text-emerald-300 border-l border-white/15 pl-2 whitespace-nowrap shrink-0"
-                    >
-                      {selectedBond.fromElement}{sym}{selectedBond.toElement}{dist ? ` · ${dist}` : ''}
+                    <span className="inline-flex items-center gap-1.5 border-l border-white/15 pl-2 whitespace-nowrap shrink-0">
+                      <span
+                        data-testid="selected-bond-readout"
+                        className="font-mono-tabular text-[11px] font-semibold text-emerald-300"
+                      >
+                        {selectedBond.fromElement}{sym}{selectedBond.toElement}{dist ? ` · ${dist}` : ''}
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="hud-lock-selected-bond-btn"
+                        onClick={() => {
+                          if (existingLock) {
+                            handleToggleConstraintLock('length', lockId);
+                          } else if (distNum !== null) {
+                            handleLockBondLength(selectedBond.fromId, selectedBond.toId, distNum);
+                          }
+                          setDockTab('builder');
+                          setDockExpanded(true);
+                          setBuilderShowLocks(true);
+                        }}
+                        aria-label={isLocked ? 'Unlock selected bond length' : 'Lock selected bond length'}
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-1 border transition-colors cursor-pointer ${
+                          isLocked
+                            ? 'bg-amber-500/20 border-amber-400/60 text-amber-300'
+                            : 'bg-white/8 border-white/15 text-[#CBD5E1] hover:text-white'
+                        }`}
+                      >
+                        {isLocked ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5" />}
+                        <span>{isLocked ? 'Locked' : 'Lock'}</span>
+                      </button>
                     </span>
                   );
                 })()}
+                {activeLockedCount > 0 && (
+                  <button
+                    type="button"
+                    data-testid="hud-active-locks-btn"
+                    onClick={() => {
+                      setDockTab('builder');
+                      setDockExpanded(true);
+                      setBuilderShowLocks(true);
+                    }}
+                    className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/50 text-amber-300 hover:bg-amber-500/30 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Lock className="w-2.5 h-2.5" />
+                    <span>{activeLockedCount} Locked</span>
+                  </button>
+                )}
                 <span className="hidden sm:inline font-mono-tabular text-[10px] text-[#94A3B8] whitespace-nowrap shrink-0">
                   · {condensedReport.sigmaBonds}σ {condensedReport.piBonds}π
                 </span>
@@ -743,6 +1010,83 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                   )}
                 </button>
               </div>
+
+              {/* Most Stable Structure Feedback Banner (Solid dark, zero backdrop-blur over WebGL) */}
+              {stabilityBanner && (
+                <div
+                  data-testid="most-stable-banner"
+                  className="pointer-events-auto max-w-[440px] px-3 py-2 rounded-xl bg-[#07231B]/95 border border-[#34D399]/60 shadow-lg flex items-start gap-2.5"
+                >
+                  <Sparkles className="w-4 h-4 text-[#34D399] shrink-0 mt-0.5" />
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-bold text-[#ECFDF5]">
+                        {stabilityBanner.targetLabel}
+                      </span>
+                      {stabilityBanner.energyGainKjMol < 0 && (
+                        <span className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#34D399]/20 text-[#6EE7B7]">
+                          ΔE {stabilityBanner.energyGainKjMol.toFixed(1)} kJ/mol
+                        </span>
+                      )}
+                      {stabilityBanner.isJeeException && (
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-400/20 text-[#FCD34D]">
+                          JEE Exception
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] leading-snug text-[#D1FAE5]">
+                      {stabilityBanner.reason}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setStabilityBanner(null)}
+                    aria-label="Dismiss stability banner"
+                    className="text-[#6EE7B7] hover:text-white shrink-0 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {/* Active 3D Bonding Effects Strip (H-Bond, Coordinate, Banana, Steric) */}
+              {!stabilityBanner &&
+                showEffects &&
+                (effectsReport.hydrogenBonds.length > 0 ||
+                  effectsReport.coordinateBonds.length > 0 ||
+                  effectsReport.bananaBonds.length > 0 ||
+                  effectsReport.stericClashes.length > 0) && (
+                  <div
+                    data-testid="lab-effects-strip"
+                    className="pointer-events-auto inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#0B1022]/94 border border-white/12 shadow-md max-w-[460px]"
+                  >
+                    {effectsReport.hydrogenBonds.length > 0 && (
+                      <span className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#34D399]/18 text-[#6EE7B7]">
+                        {effectsReport.hydrogenBonds.length}× H-Bond
+                      </span>
+                    )}
+                    {effectsReport.coordinateBonds.length > 0 && (
+                      <span className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#FBBF24]/18 text-[#FDE68A]">
+                        {effectsReport.coordinateBonds.length}× Coord →
+                      </span>
+                    )}
+                    {effectsReport.bananaBonds.length > 0 && (
+                      <span className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#C084FC]/20 text-[#E9D5FF]">
+                        {effectsReport.bananaBonds.length}× 3c–2e Banana
+                      </span>
+                    )}
+                    {effectsReport.stericClashes.length > 0 && (
+                      <span className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#FB7185]/20 text-[#FECDD3]">
+                        {effectsReport.stericClashes.length}× Steric Clash
+                      </span>
+                    )}
+                    {effectsReport.exceptions[0] && (
+                      <span className="text-[11px] font-medium text-[#CBD5E1] truncate max-w-[260px]">
+                        {effectsReport.exceptions[0].title}
+                      </span>
+                    )}
+                  </div>
+                )}
             </div>
 
             {/* Top-Right Compact Telemetry Pill (Selected atom / Ruler / Mirror slider) */}
@@ -908,14 +1252,16 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
 
                       {(
                         [
-                          ['Planes', showHybridPlanes, () => setShowHybridPlanes((v) => !v)],
-                          ['Chiral & CIP', showChiral, () => setShowChiral((v) => !v)],
-                          ['Symmetry σ', showSymmetry, () => setShowSymmetry((v) => !v)],
+                          ['Effects', showEffects, () => setShowEffects((v) => !v), 'toggle-3d-effects'],
+                          ['Planes', showHybridPlanes, () => setShowHybridPlanes((v) => !v), 'toggle-3d-planes'],
+                          ['Chiral & CIP', showChiral, () => setShowChiral((v) => !v), 'toggle-3d-chiral'],
+                          ['Symmetry σ', showSymmetry, () => setShowSymmetry((v) => !v), 'toggle-3d-symmetry'],
                         ] as const
-                      ).map(([label, active, toggle]) => (
+                      ).map(([label, active, toggle, testId]) => (
                         <button
                           key={label}
                           type="button"
+                          data-testid={testId}
                           onClick={toggle}
                           style={
                             active
@@ -1019,7 +1365,7 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                 {dockTab === 'builder' && (
                   <div className="space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      {/* Piece Categories */}
+                      {/* Piece Categories + Geometry Locks Mode */}
                       <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
                         {(
                           [
@@ -1028,20 +1374,44 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                             ['ring', 'Rings (6)'],
                             ['atom', 'Atoms (10)'],
                           ] as const
-                        ).map(([cat, label]) => (
-                          <button
-                            key={cat}
-                            type="button"
-                            onClick={() => setPieceCategory(cat)}
-                            className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                              pieceCategory === cat
-                                ? 'bg-[#7C5CFF] text-white'
-                                : 'bg-white/5 text-[#94A3B8] hover:text-white'
-                            }`}
-                          >
-                            {label}
-                          </button>
-                        ))}
+                        ).map(([cat, label]) => {
+                          const active = !builderShowLocks && pieceCategory === cat;
+                          return (
+                            <button
+                              key={cat}
+                              type="button"
+                              onClick={() => {
+                                setBuilderShowLocks(false);
+                                setPieceCategory(cat);
+                              }}
+                              className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-[#7C5CFF] text-white'
+                                  : 'bg-white/5 text-[#94A3B8] hover:text-white'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+
+                        <button
+                          type="button"
+                          data-testid="builder-locks-toggle-btn"
+                          onClick={() => setBuilderShowLocks((v) => !v)}
+                          className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 flex items-center gap-1 border transition-colors cursor-pointer ${
+                            builderShowLocks
+                              ? 'bg-amber-500 text-[#050814] border-amber-400'
+                              : activeLockedCount > 0
+                                ? 'bg-amber-500/18 border-amber-400/50 text-amber-300 hover:bg-amber-500/28'
+                                : 'bg-white/5 border-white/10 text-[#CBD5E1] hover:text-white'
+                          }`}
+                        >
+                          <Lock className="w-3 h-3 shrink-0" />
+                          <span>
+                            Locks{totalConstraintsCount > 0 ? ` (${activeLockedCount}/${totalConstraintsCount})` : ''}
+                          </span>
+                        </button>
                       </div>
 
                       {/* Bond Order, Stereo & Structural Edit Actions */}
@@ -1122,28 +1492,270 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                       </div>
                     </div>
 
-                    {/* Horizontal Scrollable 33-Piece Tray (Click to Snap or Drag to 3D Atom) */}
-                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                      {filteredPieces.map((piece) => (
-                        <button
-                          key={piece.id}
-                          type="button"
-                          draggable
-                          onDragStart={(e) => {
-                            e.dataTransfer.setData('text/stereolab-piece', piece.id);
-                            e.dataTransfer.effectAllowed = 'copy';
-                          }}
-                          onClick={() => handleAttachPiece(piece.id)}
-                          title={`Click or drag ${piece.name} (${piece.label}) onto an atom`}
-                          className="px-2.5 py-1.5 rounded-lg bg-[#11182E] hover:bg-[#192344] border border-white/10 hover:border-[#38BDF8] flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-grab active:cursor-grabbing"
-                        >
-                          <span className="font-mono-tabular text-xs font-bold text-[#38BDF8]">
-                            {piece.label}
-                          </span>
-                          <span className="text-[11px] text-[#94A3B8]">{piece.name}</span>
-                        </button>
-                      ))}
-                    </div>
+                    {!builderShowLocks ? (
+                      /* Horizontal Scrollable 33-Piece Tray (Click to Snap or Drag to 3D Atom) */
+                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                        {filteredPieces.map((piece) => (
+                          <button
+                            key={piece.id}
+                            type="button"
+                            draggable
+                            onDragStart={(e) => {
+                              e.dataTransfer.setData('text/stereolab-piece', piece.id);
+                              e.dataTransfer.effectAllowed = 'copy';
+                            }}
+                            onClick={() => handleAttachPiece(piece.id)}
+                            title={`Click or drag ${piece.name} (${piece.label}) onto an atom`}
+                            className="px-2.5 py-1.5 rounded-lg bg-[#11182E] hover:bg-[#192344] border border-white/10 hover:border-[#38BDF8] flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-grab active:cursor-grabbing"
+                          >
+                            <span className="font-mono-tabular text-xs font-bold text-[#38BDF8]">
+                              {piece.label}
+                            </span>
+                            <span className="text-[11px] text-[#94A3B8]">{piece.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      /* Bond Length & Bond Angle Constraints Control Panel */
+                      <div
+                        data-testid="builder-constraints-panel"
+                        className="space-y-2 max-h-[168px] overflow-y-auto pr-0.5"
+                      >
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
+                          {/* Bond Length Constraint Form */}
+                          <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-lg bg-[#11182E] border border-white/10">
+                            <span className="text-[10px] font-bold text-[#94A3B8] uppercase tracking-wide shrink-0">
+                              Bond Å
+                            </span>
+                            <select
+                              aria-label="Select bond to constrain"
+                              data-testid="constraint-bond-select"
+                              value={selectedBondKeyForLock}
+                              onChange={(e) => {
+                                const nextId = e.target.value;
+                                setSelectedBondKeyForLock(nextId);
+                                const found = bondCandidates.find((c) => c.id === nextId);
+                                if (found) {
+                                  const existing = activeLengthConstraints.find((c) => c.id === nextId);
+                                  setTargetLengthInput(
+                                    (existing?.targetAngstrom ?? found.currentDist).toFixed(3),
+                                  );
+                                }
+                              }}
+                              disabled={bondCandidates.length === 0}
+                              className="h-7 px-2 rounded-md bg-[#080C19] border border-white/12 text-[11px] font-mono-tabular text-[#E2E8F0] min-w-0 flex-1 max-w-[165px]"
+                            >
+                              {bondCandidates.length === 0 ? (
+                                <option value="">No bonds</option>
+                              ) : (
+                                bondCandidates.map((b) => (
+                                  <option key={b.id} value={b.id}>
+                                    {b.label} ({b.currentDist.toFixed(2)} Å)
+                                  </option>
+                                ))
+                              )}
+                            </select>
+                            <input
+                              type="number"
+                              step="0.05"
+                              min="0.65"
+                              max="3.50"
+                              aria-label="Target bond length in Angstroms"
+                              data-testid="constraint-length-input"
+                              value={targetLengthInput}
+                              onChange={(e) => setTargetLengthInput(e.target.value)}
+                              className="h-7 w-20 px-2 rounded-md bg-[#080C19] border border-white/12 font-mono-tabular text-[11px] text-white focus:outline-none focus:border-amber-400"
+                            />
+                            <button
+                              type="button"
+                              data-testid="lock-bond-length-btn"
+                              disabled={bondCandidates.length === 0}
+                              onClick={() => handleLockBondLength()}
+                              className="h-7 px-2.5 rounded-md bg-amber-500 hover:bg-amber-400 text-[#050814] text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 disabled:opacity-40 cursor-pointer"
+                            >
+                              <Lock className="w-3 h-3" />
+                              <span>Lock Å</span>
+                            </button>
+                          </div>
+
+                          {/* Bond Angle Constraint Form */}
+                          <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-lg bg-[#11182E] border border-white/10">
+                            <span className="text-[10px] font-bold text-[#94A3B8] uppercase tracking-wide shrink-0">
+                              Angle °
+                            </span>
+                            <select
+                              aria-label="Select bond angle to constrain"
+                              data-testid="constraint-angle-select"
+                              value={selectedAngleIdForLock}
+                              onChange={(e) => {
+                                const nextId = e.target.value;
+                                setSelectedAngleIdForLock(nextId);
+                                const found = angleCandidates.find((c) => c.id === nextId);
+                                if (found) {
+                                  const existing = activeAngleConstraints.find((c) => c.id === nextId);
+                                  setTargetAngleInput(
+                                    (existing?.targetDeg ?? found.currentDeg).toFixed(1),
+                                  );
+                                }
+                              }}
+                              disabled={angleCandidates.length === 0}
+                              className="h-7 px-2 rounded-md bg-[#080C19] border border-white/12 text-[11px] font-mono-tabular text-[#E2E8F0] min-w-0 flex-1 max-w-[175px]"
+                            >
+                              {angleCandidates.length === 0 ? (
+                                <option value="">Need ≥2 bonds on atom</option>
+                              ) : (
+                                angleCandidates.map((a) => (
+                                  <option key={a.id} value={a.id}>
+                                    {a.label} ({a.currentDeg.toFixed(1)}°)
+                                  </option>
+                                ))
+                              )}
+                            </select>
+                            <input
+                              type="number"
+                              step="0.5"
+                              min="30"
+                              max="180"
+                              aria-label="Target bond angle in degrees"
+                              data-testid="constraint-angle-input"
+                              value={targetAngleInput}
+                              onChange={(e) => setTargetAngleInput(e.target.value)}
+                              className="h-7 w-20 px-2 rounded-md bg-[#080C19] border border-white/12 font-mono-tabular text-[11px] text-white focus:outline-none focus:border-amber-400"
+                            />
+                            <div className="hidden sm:flex items-center gap-0.5">
+                              {[109.5, 120, 180].map((deg) => (
+                                <button
+                                  key={deg}
+                                  type="button"
+                                  disabled={angleCandidates.length === 0}
+                                  onClick={() => {
+                                    setTargetAngleInput(String(deg));
+                                    handleLockBondAngle(deg);
+                                  }}
+                                  className="h-7 px-1.5 rounded bg-white/6 hover:bg-white/14 font-mono-tabular text-[10px] text-[#CBD5E1] disabled:opacity-40 cursor-pointer"
+                                >
+                                  {deg}°
+                                </button>
+                              ))}
+                            </div>
+                            <button
+                              type="button"
+                              data-testid="lock-bond-angle-btn"
+                              disabled={angleCandidates.length === 0}
+                              onClick={() => handleLockBondAngle()}
+                              className="h-7 px-2.5 rounded-md bg-amber-500 hover:bg-amber-400 text-[#050814] text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 disabled:opacity-40 cursor-pointer"
+                            >
+                              <Lock className="w-3 h-3" />
+                              <span>Lock °</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Active Constraints List */}
+                        {totalConstraintsCount > 0 ? (
+                          <div
+                            data-testid="geometry-constraints-list"
+                            className="flex flex-wrap items-center gap-1.5"
+                          >
+                            {activeLengthConstraints.map((lc) => {
+                              const a1 = displayMolecule.atoms.find((a) => a.id === lc.fromId);
+                              const a2 = displayMolecule.atoms.find((a) => a.id === lc.toId);
+                              const liveDist = a1 && a2 ? measureDistance(a1, a2) : lc.targetAngstrom;
+                              const label =
+                                a1 && a2
+                                  ? `${a1.element}#${a1.id}–${a2.element}#${a2.id}`
+                                  : `Bond ${lc.fromId}–${lc.toId}`;
+                              return (
+                                <div
+                                  key={lc.id}
+                                  data-testid={`constraint-item-${lc.id}`}
+                                  className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-mono-tabular ${
+                                    lc.locked
+                                      ? 'bg-amber-500/14 border-amber-400/50 text-amber-200'
+                                      : 'bg-white/5 border-white/10 text-[#94A3B8]'
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleConstraintLock('length', lc.id)}
+                                    aria-label={`${lc.locked ? 'Unlock' : 'Lock'} bond ${label}`}
+                                    className="flex items-center gap-1 hover:text-white cursor-pointer"
+                                  >
+                                    {lc.locked ? (
+                                      <Lock className="w-3 h-3 text-amber-400" />
+                                    ) : (
+                                      <Unlock className="w-3 h-3" />
+                                    )}
+                                    <span>
+                                      {label} · {liveDist.toFixed(3)} Å
+                                    </span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveConstraint('length', lc.id)}
+                                    aria-label={`Remove constraint ${label}`}
+                                    className="text-rose-400 hover:text-rose-300 ml-0.5 cursor-pointer"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              );
+                            })}
+
+                            {activeAngleConstraints.map((ac) => {
+                              const aA = displayMolecule.atoms.find((a) => a.id === ac.atomAId);
+                              const aV = displayMolecule.atoms.find((a) => a.id === ac.vertexId);
+                              const aC = displayMolecule.atoms.find((a) => a.id === ac.atomCId);
+                              const liveDeg =
+                                aA && aV && aC ? measureAngle(aA, aV, aC) : ac.targetDeg;
+                              const label =
+                                aA && aV && aC
+                                  ? `${aA.element}#${aA.id}–${aV.element}#${aV.id}–${aC.element}#${aC.id}`
+                                  : `Angle ${ac.atomAId}-${ac.vertexId}-${ac.atomCId}`;
+                              return (
+                                <div
+                                  key={ac.id}
+                                  data-testid={`constraint-item-${ac.id}`}
+                                  className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-mono-tabular ${
+                                    ac.locked
+                                      ? 'bg-sky-500/14 border-sky-400/50 text-sky-200'
+                                      : 'bg-white/5 border-white/10 text-[#94A3B8]'
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleConstraintLock('angle', ac.id)}
+                                    aria-label={`${ac.locked ? 'Unlock' : 'Lock'} angle ${label}`}
+                                    className="flex items-center gap-1 hover:text-white cursor-pointer"
+                                  >
+                                    {ac.locked ? (
+                                      <Lock className="w-3 h-3 text-sky-400" />
+                                    ) : (
+                                      <Unlock className="w-3 h-3" />
+                                    )}
+                                    <span>
+                                      ∠ {label} · {liveDeg.toFixed(1)}°
+                                    </span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveConstraint('angle', ac.id)}
+                                    aria-label={`Remove angle constraint ${label}`}
+                                    className="text-rose-400 hover:text-rose-300 ml-0.5 cursor-pointer"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-[#94A3B8]">
+                            Pick any bond or vertex angle above (or tap a bond in 3D / measure 3 atoms with Ruler) and lock its target Å or °. Locked values move coordinates immediately and stay rigid during Most Stable minimization.
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1324,6 +1936,48 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                       </p>
                     </div>
                   </div>
+
+                  {/* 3D Bonding Effects & JEE Exceptions Card */}
+                  {effectsReport.exceptions.length > 0 && (
+                    <div
+                      data-testid="inspector-effects-card"
+                      className="p-3 rounded-2xl bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="font-display text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5 text-emerald-500 dark:text-[#34D399]" />
+                          <span>3D Effects &amp; JEE Exceptions</span>
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={handleMostStableStructure}
+                          className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-[#34D399] hover:bg-emerald-500/25 cursor-pointer"
+                        >
+                          Most Stable
+                        </button>
+                      </div>
+                      <div className="space-y-1.5">
+                        {effectsReport.exceptions.map((ex) => (
+                          <div
+                            key={ex.id}
+                            className="p-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-hairline)] space-y-0.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold text-[var(--text-primary)]">
+                                {ex.title}
+                              </span>
+                              <span className="font-mono-tabular text-[10px] font-semibold text-emerald-600 dark:text-[#34D399] shrink-0">
+                                {ex.category}
+                              </span>
+                            </div>
+                            <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
+                              {ex.summary}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Hybridization & Planes 1-Tap Demos */}
                   <div className="p-3 rounded-2xl bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] space-y-2">

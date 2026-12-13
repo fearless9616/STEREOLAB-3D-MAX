@@ -1,5 +1,6 @@
 export type Hybridization = 'SP3' | 'SP2' | 'SP' | 'NONE';
 export type BondStereo = 'NONE' | 'WEDGE' | 'DASH';
+export type BondKind = 'covalent' | 'coordinate' | 'banana' | 'ionic';
 export type ViewPlanePreset = 'FREE' | 'XY' | 'XZ' | 'YZ';
 export type AppModule = 'home' | 'organic' | 'inorganic' | 'physical' | 'quiz' | 'lab';
 export type ThemeMode = 'dark' | 'light';
@@ -20,6 +21,7 @@ export interface Bond3D {
   toId: number;
   order: 1 | 2 | 3;
   stereo: BondStereo;
+  kind?: BondKind;
 }
 
 export interface SymmetryPlane3D {
@@ -36,6 +38,28 @@ export interface PubChemRelatedIsomer {
   isomericSmiles?: string;
 }
 
+export interface BondLengthConstraint {
+  id: string;
+  fromId: number;
+  toId: number;
+  targetAngstrom: number;
+  locked: boolean;
+}
+
+export interface BondAngleConstraint {
+  id: string;
+  atomAId: number;
+  vertexId: number;
+  atomCId: number;
+  targetDeg: number;
+  locked: boolean;
+}
+
+export interface GeometryConstraints {
+  bondLengths: BondLengthConstraint[];
+  bondAngles: BondAngleConstraint[];
+}
+
 export interface Molecule3D {
   id: string;
   iupacName: string;
@@ -44,6 +68,7 @@ export interface Molecule3D {
   molecularWeight: number;
   atoms: Atom3D[];
   bonds: Bond3D[];
+  constraints?: GeometryConstraints;
   symmetryPlanes?: SymmetryPlane3D[];
   opticalActivityHint?: string;
   geometricHint?: string;

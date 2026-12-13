@@ -12,6 +12,12 @@ import {
 } from '../chemistry/arProjection';
 import { sampleBalloonOrbitalProfile } from '../chemistry/orbitalProfile';
 import type { CameraSyncPose, StereoCameraSyncBus } from '../chemistry/cameraSyncBus';
+import {
+  MOLECULAR_LOD_SPECS,
+  selectMolecularLodTier,
+  type MolecularLodTier,
+} from '../chemistry/renderPipeline3D';
+import { analyzeMolecularEffects3D } from '../chemistry/molecularEffects3D';
 import { triggerSensoryFeedback } from '../services/sensoryFeedback';
 
 export interface SelectedBondInfo {
@@ -63,6 +69,7 @@ export interface MolecularViewport3DProps {
   showChiral?: boolean;
   showSymmetry?: boolean;
   showHydrogens?: boolean;
+  showEffects?: boolean;
   rulerAtomIds?: number[];
   mirrorOverlay?: {
     enabled: boolean;
@@ -89,8 +96,12 @@ const _vUp = new THREE.Vector3(0, 1, 0);
 const _vOrtho1 = new THREE.Vector3();
 const _vOrtho2 = new THREE.Vector3();
 const _quat = new THREE.Quaternion();
+const _quatIdentity = new THREE.Quaternion();
 const _proj = new THREE.Vector3();
 const _originZero = new THREE.Vector3(0, 0, 0);
+const _mat4 = new THREE.Matrix4();
+const _scaleVec = new THREE.Vector3();
+const _colorScratch = new THREE.Color();
 
 // Refined high-tech CPK palette (rich graphite carbon + lustrous studio hues)
 const STUDIO_CPK_OVERRIDES: Record<string, string> = {
@@ -104,6 +115,8 @@ const STUDIO_CPK_OVERRIDES: Record<string, string> = {
   I: '#C084FC',
   S: '#FACC15',
   P: '#FB923C',
+  B: '#F472B6',
+  Pt: '#E2E8F0',
 };
 
 function getStudioElementColor(element: string): string {
@@ -260,7 +273,7 @@ function computeCameraPositionForPlane(
 interface ProjectedLabel {
   id: string;
   text: string;
-  kind: 'R' | 'S' | 'CIP' | 'HETERO';
+  kind: 'R' | 'S' | 'CIP' | 'HETERO' | 'HBOND' | 'COORD' | 'BANANA' | 'CLASH' | 'LOCK';
   element?: string;
   x: number;
   y: number;
@@ -281,6 +294,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
   showChiral = true,
   showSymmetry = false,
   showHydrogens = true,
+  showEffects = true,
   rulerAtomIds = [],
   mirrorOverlay,
   ghostOverlay = null,
@@ -326,6 +340,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     showChiral,
     showSymmetry,
     showHydrogens,
+    showEffects,
     rulerAtomIds,
     mirrorOverlay,
     ghostOverlay,
@@ -345,6 +360,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     showChiral,
     showSymmetry,
     showHydrogens,
+    showEffects,
     rulerAtomIds,
     mirrorOverlay,
     ghostOverlay,
@@ -647,20 +663,52 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     const moleculeGroup = new THREE.Group();
     scene.add(moleculeGroup);
 
-    // Shared geometries (low GC overhead, crisp silhouette)
-    const sphereGeo = new THREE.SphereGeometry(1, isSoftwareGl ? 18 : 30, isSoftwareGl ? 14 : 24);
-    const cylGeo = new THREE.CylinderGeometry(1, 1, 1, isSoftwareGl ? 12 : 18);
-    const wedgeGeo = new THREE.CylinderGeometry(0.165, 0.048, 1, 14);
-    const collarGeo = new THREE.TorusGeometry(0.095, 0.015, 8, 20);
+    // 3-Tier Dynamic LOD shared geometry pools (swapped in O(1) on zoom / drag / atom count)
+    const lodSphereGeos: Record<MolecularLodTier, THREE.SphereGeometry> = {
+      high: new THREE.SphereGeometry(
+        1,
+        MOLECULAR_LOD_SPECS.high.sphereWidthSegments,
+        MOLECULAR_LOD_SPECS.high.sphereHeightSegments,
+      ),
+      medium: new THREE.SphereGeometry(
+        1,
+        MOLECULAR_LOD_SPECS.medium.sphereWidthSegments,
+        MOLECULAR_LOD_SPECS.medium.sphereHeightSegments,
+      ),
+      low: new THREE.SphereGeometry(
+        1,
+        MOLECULAR_LOD_SPECS.low.sphereWidthSegments,
+        MOLECULAR_LOD_SPECS.low.sphereHeightSegments,
+      ),
+    };
+    const lodCylGeos: Record<MolecularLodTier, THREE.CylinderGeometry> = {
+      high: new THREE.CylinderGeometry(1, 1, 1, MOLECULAR_LOD_SPECS.high.cylinderRadialSegments),
+      medium: new THREE.CylinderGeometry(1, 1, 1, MOLECULAR_LOD_SPECS.medium.cylinderRadialSegments),
+      low: new THREE.CylinderGeometry(1, 1, 1, MOLECULAR_LOD_SPECS.low.cylinderRadialSegments),
+    };
+    const lodConeGeos: Record<MolecularLodTier, THREE.ConeGeometry> = {
+      high: new THREE.ConeGeometry(1, 1, MOLECULAR_LOD_SPECS.high.coneRadialSegments),
+      medium: new THREE.ConeGeometry(1, 1, MOLECULAR_LOD_SPECS.medium.coneRadialSegments),
+      low: new THREE.ConeGeometry(1, 1, MOLECULAR_LOD_SPECS.low.coneRadialSegments),
+    };
+    const wedgeGeo = new THREE.CylinderGeometry(0.165, 0.048, 1, 12);
+    const collarGeo = new THREE.TorusGeometry(0.095, 0.015, 7, 16);
     collarGeo.rotateX(Math.PI / 2);
-    const pBalloonGeo = createBalloonOrbitalGeometry(1.36, 0.44, isSoftwareGl ? 24 : 36);
-    const hybridBalloonGeo = createBalloonOrbitalGeometry(0.98, 0.27, isSoftwareGl ? 22 : 32);
-    const haloRingGeo = new THREE.TorusGeometry(0.68, 0.042, 12, 34);
-    const chiralRingGeo = new THREE.TorusGeometry(0.58, 0.032, 10, 32);
+    const pBalloonGeo = createBalloonOrbitalGeometry(1.36, 0.44, isSoftwareGl ? 22 : 32);
+    const hybridBalloonGeo = createBalloonOrbitalGeometry(0.98, 0.27, isSoftwareGl ? 20 : 28);
+    const haloRingGeo = new THREE.TorusGeometry(0.68, 0.042, 10, 30);
+    const chiralRingGeo = new THREE.TorusGeometry(0.58, 0.032, 9, 28);
 
     const sharedGeos = new Set<THREE.BufferGeometry>([
-      sphereGeo,
-      cylGeo,
+      lodSphereGeos.high,
+      lodSphereGeos.medium,
+      lodSphereGeos.low,
+      lodCylGeos.high,
+      lodCylGeos.medium,
+      lodCylGeos.low,
+      lodConeGeos.high,
+      lodConeGeos.medium,
+      lodConeGeos.low,
       wedgeGeo,
       collarGeo,
       pBalloonGeo,
@@ -668,6 +716,32 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
       haloRingGeo,
       chiralRingGeo,
     ]);
+
+    let currentLodTier: MolecularLodTier = isSoftwareGl ? 'medium' : 'high';
+    const lodTrackedSpheres: THREE.Mesh[] = [];
+    const lodTrackedCyls: THREE.Mesh[] = [];
+    const lodTrackedCones: THREE.Mesh[] = [];
+
+    const syncDynamicLod = (isInteracting: boolean) => {
+      const dist = camera.position.distanceTo(controls.target);
+      const nextTier = selectMolecularLodTier({
+        cameraDistance: dist,
+        atomCount: propsRef.current.molecule.atoms.length,
+        isInteracting,
+        isSoftwareGl,
+        compact: propsRef.current.compact,
+      });
+      if (nextTier !== currentLodTier) {
+        currentLodTier = nextTier;
+        const sGeo = lodSphereGeos[nextTier];
+        const cGeo = lodCylGeos[nextTier];
+        const kGeo = lodConeGeos[nextTier];
+        for (const m of lodTrackedSpheres) m.geometry = sGeo;
+        for (const m of lodTrackedCyls) m.geometry = cGeo;
+        for (const m of lodTrackedCones) m.geometry = kGeo;
+        containerRef.current?.setAttribute('data-lod-tier', nextTier);
+      }
+    };
 
     const atomMeshes: THREE.Mesh[] = [];
     const bondMeshes: THREE.Mesh[] = [];
@@ -801,6 +875,126 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
         }
       }
 
+      // 3D Molecular Effects Projected Callouts (H-Bonds, Coordinate Arrows, Banana Bonds, Steric Clashes)
+      if (propsRef.current.showEffects && !mOv?.enabled && !gOv) {
+        const atomLookup = new Map<number, Atom3D>();
+        for (const a of mol.atoms) atomLookup.set(a.id, a);
+        const eff = analyzeMolecularEffects3D(mol);
+
+        for (const hb of eff.hydrogenBonds.slice(0, 3)) {
+          const hA = atomLookup.get(hb.hydrogenId);
+          const acc = atomLookup.get(hb.acceptorId);
+          if (!hA || !acc) continue;
+          projectAtomPos((hA.x + acc.x) / 2, (hA.y + acc.y) / 2 + 0.34, (hA.z + acc.z) / 2);
+          if (_proj.z < 1) {
+            labels.push({
+              id: hb.id,
+              text: hb.label,
+              kind: 'HBOND',
+              x: ((_proj.x + 1) / 2) * w,
+              y: ((-_proj.y + 1) / 2) * h,
+            });
+          }
+        }
+
+        for (const cb of eff.coordinateBonds.slice(0, 4)) {
+          const dA = atomLookup.get(cb.donorId);
+          const aA = atomLookup.get(cb.acceptorId);
+          if (!dA || !aA) continue;
+          projectAtomPos(
+            dA.x + (aA.x - dA.x) * 0.56,
+            dA.y + (aA.y - dA.y) * 0.56 + 0.3,
+            dA.z + (aA.z - dA.z) * 0.56,
+          );
+          if (_proj.z < 1) {
+            labels.push({
+              id: cb.id,
+              text: cb.label,
+              kind: 'COORD',
+              x: ((_proj.x + 1) / 2) * w,
+              y: ((-_proj.y + 1) / 2) * h,
+            });
+          }
+        }
+
+        for (const bb of eff.bananaBonds.slice(0, 2)) {
+          const br = atomLookup.get(bb.bridgeId);
+          if (!br) continue;
+          projectAtomPos(br.x, br.y + 0.25, br.z * 1.25);
+          if (_proj.z < 1) {
+            labels.push({
+              id: bb.id,
+              text: bb.label,
+              kind: 'BANANA',
+              x: ((_proj.x + 1) / 2) * w,
+              y: ((-_proj.y + 1) / 2) * h,
+            });
+          }
+        }
+
+        for (const sc of eff.stericClashes.slice(0, 1)) {
+          const a1 = atomLookup.get(sc.atomAId);
+          const a2 = atomLookup.get(sc.atomBId);
+          if (!a1 || !a2) continue;
+          projectAtomPos((a1.x + a2.x) / 2, (a1.y + a2.y) / 2 + 0.42, (a1.z + a2.z) / 2);
+          if (_proj.z < 1) {
+            labels.push({
+              id: sc.id,
+              text: sc.label,
+              kind: 'CLASH',
+              x: ((_proj.x + 1) / 2) * w,
+              y: ((-_proj.y + 1) / 2) * h,
+            });
+          }
+        }
+      }
+
+      // Locked Bond Length & Angle Projected Readouts
+      if (!mOv?.enabled && !gOv && mol.constraints) {
+        const atomLookup = new Map<number, Atom3D>();
+        for (const a of mol.atoms) atomLookup.set(a.id, a);
+
+        for (const lc of mol.constraints.bondLengths.filter((c) => c.locked).slice(0, 4)) {
+          const a1 = atomLookup.get(lc.fromId);
+          const a2 = atomLookup.get(lc.toId);
+          if (!a1 || !a2) continue;
+          projectAtomPos((a1.x + a2.x) / 2, (a1.y + a2.y) / 2 + 0.28, (a1.z + a2.z) / 2);
+          if (_proj.z < 1) {
+            labels.push({
+              id: lc.id,
+              text: `LOCK ${lc.targetAngstrom.toFixed(2)} Å`,
+              kind: 'LOCK',
+              x: ((_proj.x + 1) / 2) * w,
+              y: ((-_proj.y + 1) / 2) * h,
+            });
+          }
+        }
+
+        for (const ac of mol.constraints.bondAngles.filter((c) => c.locked).slice(0, 4)) {
+          const aA = atomLookup.get(ac.atomAId);
+          const aV = atomLookup.get(ac.vertexId);
+          const aC = atomLookup.get(ac.atomCId);
+          if (!aA || !aV || !aC) continue;
+          const u1 = new THREE.Vector3(aA.x - aV.x, aA.y - aV.y, aA.z - aV.z).normalize();
+          const u2 = new THREE.Vector3(aC.x - aV.x, aC.y - aV.y, aC.z - aV.z).normalize();
+          const bis = new THREE.Vector3().addVectors(u1, u2);
+          if (bis.lengthSq() < 1e-4) {
+            bis.set(-u1.y, u1.x, 0.25);
+          }
+          bis.normalize();
+          projectAtomPos(aV.x + bis.x * 0.78, aV.y + bis.y * 0.78 + 0.14, aV.z + bis.z * 0.78);
+          if (_proj.z < 1) {
+            labels.push({
+              id: ac.id,
+              text: `LOCK ${ac.targetDeg.toFixed(1)}°`,
+              kind: 'LOCK',
+              x: ((_proj.x + 1) / 2) * w,
+              y: ((-_proj.y + 1) / 2) * h,
+            });
+          }
+        }
+      }
+
       // Pool and reuse DOM nodes with GPU-composited translate3d transforms (zero innerHTML churn / layout reflow)
       while (overlay.children.length > labels.length) {
         overlay.removeChild(overlay.lastElementChild!);
@@ -845,6 +1039,21 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
             } else if (lbl.kind === 'S') {
               el.className =
                 'px-1.5 py-0.5 rounded-md bg-[#050814]/92 border border-[#FBBF24] text-[#FBBF24] font-mono text-[10px] font-bold leading-none';
+            } else if (lbl.kind === 'HBOND') {
+              el.className =
+                'px-1.5 py-0.5 rounded-md bg-[#064E3B]/95 border border-[#34D399] text-[#6EE7B7] font-mono text-[10px] font-bold leading-none whitespace-nowrap';
+            } else if (lbl.kind === 'COORD') {
+              el.className =
+                'px-1.5 py-0.5 rounded-md bg-[#451A03]/95 border border-[#FBBF24] text-[#FDE68A] font-mono text-[10px] font-bold leading-none whitespace-nowrap';
+            } else if (lbl.kind === 'BANANA') {
+              el.className =
+                'px-1.5 py-0.5 rounded-md bg-[#3B0764]/95 border border-[#C084FC] text-[#E9D5FF] font-mono text-[10px] font-bold leading-none whitespace-nowrap';
+            } else if (lbl.kind === 'CLASH') {
+              el.className =
+                'px-1.5 py-0.5 rounded-md bg-[#4C0519]/95 border border-[#FB7185] text-[#FDA4AF] font-mono text-[10px] font-bold leading-none whitespace-nowrap';
+            } else if (lbl.kind === 'LOCK') {
+              el.className =
+                'px-1.5 py-0.5 rounded-md bg-[#1C1404]/95 border border-[#F59E0B] text-[#FDE68A] font-mono text-[10px] font-bold leading-none whitespace-nowrap';
             } else {
               el.className =
                 'w-4.5 h-4.5 rounded-full bg-[#0F172A]/95 border border-[#38BDF8] text-[#F8FAFC] font-mono text-[9.5px] font-bold flex items-center justify-center leading-none';
@@ -911,6 +1120,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
           }
         }
 
+        syncDynamicLod(userDragging || controlsChanged);
         renderer.render(scene, camera);
         updateProjectedLabels();
 
@@ -948,6 +1158,9 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
           } else if (child.material !== bondPulseMat) {
             child.material.dispose();
           }
+          if (child instanceof THREE.InstancedMesh) {
+            child.dispose();
+          }
         }
         group.remove(child);
       }
@@ -968,6 +1181,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
         showChiral: boolean;
         showSymmetry: boolean;
         showHydrogens: boolean;
+        showEffects: boolean;
         rulerIds: number[];
       },
     ) => {
@@ -978,6 +1192,14 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
       const isBondLine = opts.renderStyle === 'bond-line';
       const isSpaceFilling = opts.renderStyle === 'space-filling';
       const blMeta = isBondLine ? computeBondLineMetadata(mol.atoms, mol.bonds) : null;
+      const effectsReport =
+        opts.showEffects && !opts.isMirrorClone ? analyzeMolecularEffects3D(mol) : null;
+      const coordBondKeySet = new Set<string>();
+      if (effectsReport) {
+        for (const cb of effectsReport.coordinateBonds) {
+          coordBondKeySet.add(`${Math.min(cb.donorId, cb.acceptorId)}-${Math.max(cb.donorId, cb.acceptorId)}`);
+        }
+      }
 
       const atomById = new Map<number, Atom3D>();
       for (const a of mol.atoms) atomById.set(a.id, a);
@@ -989,181 +1211,166 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
         return opts.showHydrogens || a.element !== 'H';
       });
 
-      // Cache glossy PBR atom materials per element
-      const atomMatCache = new Map<string, THREE.MeshPhysicalMaterial>();
-      const getAtomMat = (el: string) => {
-        const key = `${el}-${opts.isMirrorClone ? 'm' : 'p'}-${opts.renderStyle}`;
-        if (!atomMatCache.has(key)) {
-          const hex = getStudioElementColor(el);
-          atomMatCache.set(
-            key,
-            new THREE.MeshPhysicalMaterial({
-              color: new THREE.Color(hex),
-              roughness: el === 'C' ? 0.24 : 0.16,
-              metalness: el === 'C' ? 0.22 : 0.1,
-              clearcoat: 0.9,
-              clearcoatRoughness: 0.12,
-              envMapIntensity: 1.25,
-              transparent: Boolean(opts.isMirrorClone),
-              opacity: opts.isMirrorClone ? 0.68 : 1.0,
-            }),
-          );
-        }
-        return atomMatCache.get(key)!;
-      };
+      // 1. Instanced Atoms (1 draw call for ALL atom spheres + 1 invisible hit InstancedMesh in Bond-Line mode)
+      if (visibleAtoms.length > 0) {
+        const atomInstMat = new THREE.MeshPhysicalMaterial({
+          color: 0xffffff,
+          roughness: 0.2,
+          metalness: 0.16,
+          clearcoat: 0.9,
+          clearcoatRoughness: 0.12,
+          envMapIntensity: 1.25,
+          transparent: Boolean(opts.isMirrorClone),
+          opacity: opts.isMirrorClone ? 0.68 : 1.0,
+        });
 
-      // Cache dual-tone split-bond materials tinted subtly toward each atom's CPK color
-      const bondMatCache = new Map<string, THREE.MeshPhysicalMaterial>();
-      const getSplitBondMat = (el: string, isPiRail = false) => {
-        const key = `${el}-${opts.isMirrorClone ? 'm' : 'p'}-${isBondLine ? 'bl' : 'bs'}-${isPiRail ? 'pi' : 'sig'}`;
-        if (!bondMatCache.has(key)) {
-          const base = new THREE.Color(getStudioElementColor(el));
-          const silver = new THREE.Color(isBondLine ? 0xe2e8f0 : 0xcbd5e1);
-          const mixed = isBondLine
-            ? el === 'C'
-              ? isPiRail
-                ? new THREE.Color(0x38bdf8)
-                : new THREE.Color(0xdbeafe)
-              : base.clone().lerp(silver, 0.2)
-            : el === 'C'
-              ? base.clone().lerp(silver, 0.45)
-              : base.clone().lerp(silver, 0.25);
+        const atomInst = new THREE.InstancedMesh(
+          lodSphereGeos[currentLodTier],
+          atomInstMat,
+          visibleAtoms.length,
+        );
+        const atomMetaList: Array<{ atomId: number; element: string }> = [];
 
-          bondMatCache.set(
-            key,
-            new THREE.MeshPhysicalMaterial({
-              color: mixed,
-              emissive: isBondLine && isPiRail ? new THREE.Color(0x0284c7) : new THREE.Color(0x000000),
-              emissiveIntensity: isBondLine && isPiRail ? 0.35 : 0,
-              roughness: isBondLine ? 0.22 : 0.26,
-              metalness: isBondLine ? 0.32 : 0.42,
-              clearcoat: 0.65,
-              clearcoatRoughness: 0.18,
-              transparent: Boolean(opts.isMirrorClone),
-              opacity: opts.isMirrorClone ? 0.62 : 1.0,
-            }),
-          );
-        }
-        return bondMatCache.get(key)!;
-      };
+        const hitInst =
+          isBondLine && !opts.isMirrorClone
+            ? new THREE.InstancedMesh(
+                lodSphereGeos.low,
+                new THREE.MeshBasicMaterial({
+                  transparent: true,
+                  opacity: 0,
+                  depthWrite: false,
+                }),
+                visibleAtoms.length,
+              )
+            : null;
 
-      const skeletalJointMat = new THREE.MeshPhysicalMaterial({
-        color: 0xdbeafe,
-        roughness: 0.2,
-        metalness: 0.32,
-        clearcoat: 0.7,
-        transparent: Boolean(opts.isMirrorClone),
-        opacity: opts.isMirrorClone ? 0.62 : 1.0,
-      });
+        for (let i = 0; i < visibleAtoms.length; i++) {
+          const atom = visibleAtoms[i];
+          const baseRadius = getAtomRadius(atom.element);
+          const isImplicitCarbon = isBondLine && blMeta!.implicitCarbonIds.has(atom.id);
+          const radius = isBondLine
+            ? isImplicitCarbon
+              ? 0.068
+              : 0.115
+            : isSpaceFilling
+              ? Math.min(1.42, baseRadius * 2.55)
+              : baseRadius * 0.96;
 
-      const invisibleHitMat = new THREE.MeshBasicMaterial({
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-      });
+          _vA.set(atom.x, atom.y, atom.z);
+          _scaleVec.setScalar(radius);
+          _mat4.compose(_vA, _quatIdentity, _scaleVec);
+          atomInst.setMatrixAt(i, _mat4);
 
-      const collarMat = new THREE.MeshStandardMaterial({
-        color: 0x1e293b,
-        roughness: 0.35,
-        metalness: 0.65,
-        transparent: Boolean(opts.isMirrorClone),
-        opacity: opts.isMirrorClone ? 0.5 : 1.0,
-      });
+          const colorHex = isImplicitCarbon ? '#DBEAFE' : getStudioElementColor(atom.element);
+          atomInst.setColorAt(i, _colorScratch.set(colorHex));
+          atomMetaList.push({ atomId: atom.id, element: atom.element });
 
-      // 1. Atoms (Ball-and-Stick PBR spheres, Space-Filling vdW spheres, or sleek Bond-Line miter vertices)
-      for (const atom of visibleAtoms) {
-        const baseRadius = getAtomRadius(atom.element);
-        let mesh: THREE.Mesh;
-
-        if (isBondLine) {
-          const isImplicitCarbon = blMeta!.implicitCarbonIds.has(atom.id);
-          const visualRadius = isImplicitCarbon ? 0.068 : 0.115;
-          mesh = new THREE.Mesh(
-            sphereGeo,
-            isImplicitCarbon ? skeletalJointMat : getAtomMat(atom.element),
-          );
-          mesh.position.set(atom.x, atom.y, atom.z);
-          mesh.scale.setScalar(visualRadius);
-          mesh.userData = { atomId: atom.id, element: atom.element };
-          subGroup.add(mesh);
-
-          // Slightly larger invisible hit target so carbon vertices remain effortless to click in Bond-Line 3D
-          if (!opts.isMirrorClone) {
-            const hitSphere = new THREE.Mesh(sphereGeo, invisibleHitMat);
-            hitSphere.position.set(atom.x, atom.y, atom.z);
-            hitSphere.scale.setScalar(0.32);
-            hitSphere.userData = { atomId: atom.id, element: atom.element };
-            subGroup.add(hitSphere);
-            atomMeshes.push(hitSphere);
+          if (hitInst) {
+            _scaleVec.setScalar(0.32);
+            _mat4.compose(_vA, _quatIdentity, _scaleVec);
+            hitInst.setMatrixAt(i, _mat4);
           }
-        } else {
-          const radius = isSpaceFilling ? Math.min(1.42, baseRadius * 2.55) : baseRadius * 0.96;
-          mesh = new THREE.Mesh(sphereGeo, getAtomMat(atom.element));
-          mesh.position.set(atom.x, atom.y, atom.z);
-          mesh.scale.setScalar(radius);
-          mesh.userData = { atomId: atom.id, element: atom.element };
-          subGroup.add(mesh);
 
-          if (!opts.isMirrorClone) {
-            atomMeshes.push(mesh);
+          const haloScale = isBondLine
+            ? 0.48
+            : isSpaceFilling
+              ? (baseRadius * 2.55) / 0.44
+              : baseRadius / 0.44;
+
+          if (!opts.isMirrorClone && opts.selectedId === atom.id) {
+            const haloMat = new THREE.MeshBasicMaterial({
+              color: 0x38bdf8,
+              transparent: true,
+              opacity: 0.95,
+            });
+            const halo = new THREE.Mesh(haloRingGeo, haloMat);
+            halo.position.set(atom.x, atom.y, atom.z);
+            halo.scale.setScalar(haloScale);
+            halo.lookAt(camera.position);
+            subGroup.add(halo);
+          }
+
+          if (!opts.isMirrorClone && opts.rulerIds.includes(atom.id)) {
+            const rMat = new THREE.MeshBasicMaterial({
+              color: 0x2dd4bf,
+              transparent: true,
+              opacity: 0.92,
+            });
+            const ring = new THREE.Mesh(chiralRingGeo, rMat);
+            ring.position.set(atom.x, atom.y, atom.z);
+            ring.scale.setScalar(haloScale * 0.95);
+            ring.rotation.x = Math.PI / 2;
+            subGroup.add(ring);
+          }
+
+          if (!opts.isMirrorClone && opts.showChiral && atom.chiralLabel) {
+            const color = atom.chiralLabel === 'R' ? 0x34d399 : 0xfbbf24;
+            const cMat = new THREE.MeshBasicMaterial({
+              color,
+              transparent: true,
+              opacity: 0.88,
+            });
+            const ring1 = new THREE.Mesh(chiralRingGeo, cMat);
+            ring1.position.set(atom.x, atom.y, atom.z);
+            ring1.scale.setScalar(haloScale * 0.9);
+            const ring2 = new THREE.Mesh(chiralRingGeo, cMat);
+            ring2.position.set(atom.x, atom.y, atom.z);
+            ring2.scale.setScalar(haloScale * 0.9);
+            ring2.rotation.x = Math.PI / 2;
+            subGroup.add(ring1, ring2);
           }
         }
 
-        const haloScale = isBondLine
-          ? 0.48
-          : isSpaceFilling
-            ? (baseRadius * 2.55) / 0.44
-            : baseRadius / 0.44;
+        atomInst.instanceMatrix.needsUpdate = true;
+        if (atomInst.instanceColor) atomInst.instanceColor.needsUpdate = true;
+        atomInst.computeBoundingSphere();
+        atomInst.frustumCulled = false;
+        lodTrackedSpheres.push(atomInst);
+        subGroup.add(atomInst);
 
-        // Selected atom luminous cyan halo
-        if (!opts.isMirrorClone && opts.selectedId === atom.id) {
-          const haloMat = new THREE.MeshBasicMaterial({
-            color: 0x38bdf8,
-            transparent: true,
-            opacity: 0.95,
-          });
-          const halo = new THREE.Mesh(haloRingGeo, haloMat);
-          halo.position.set(atom.x, atom.y, atom.z);
-          halo.scale.setScalar(haloScale);
-          halo.lookAt(camera.position);
-          subGroup.add(halo);
-        }
-
-        // Ruler selection teal ring
-        if (!opts.isMirrorClone && opts.rulerIds.includes(atom.id)) {
-          const rMat = new THREE.MeshBasicMaterial({
-            color: 0x2dd4bf,
-            transparent: true,
-            opacity: 0.92,
-          });
-          const ring = new THREE.Mesh(chiralRingGeo, rMat);
-          ring.position.set(atom.x, atom.y, atom.z);
-          ring.scale.setScalar(haloScale * 0.95);
-          ring.rotation.x = Math.PI / 2;
-          subGroup.add(ring);
-        }
-
-        // Chiral center Emerald (R) / Amber (S) twin gyro rings
-        if (!opts.isMirrorClone && opts.showChiral && atom.chiralLabel) {
-          const color = atom.chiralLabel === 'R' ? 0x34d399 : 0xfbbf24;
-          const cMat = new THREE.MeshBasicMaterial({
-            color,
-            transparent: true,
-            opacity: 0.88,
-          });
-          const ring1 = new THREE.Mesh(chiralRingGeo, cMat);
-          ring1.position.set(atom.x, atom.y, atom.z);
-          ring1.scale.setScalar(haloScale * 0.9);
-          const ring2 = new THREE.Mesh(chiralRingGeo, cMat);
-          ring2.position.set(atom.x, atom.y, atom.z);
-          ring2.scale.setScalar(haloScale * 0.9);
-          ring2.rotation.x = Math.PI / 2;
-          subGroup.add(ring1, ring2);
+        if (hitInst) {
+          hitInst.instanceMatrix.needsUpdate = true;
+          hitInst.computeBoundingSphere();
+          hitInst.frustumCulled = false;
+          hitInst.userData = { instanceAtomMeta: atomMetaList };
+          subGroup.add(hitInst);
+          atomMeshes.push(hitInst);
+        } else if (!opts.isMirrorClone) {
+          atomInst.userData = { instanceAtomMeta: atomMetaList };
+          atomMeshes.push(atomInst);
         }
       }
 
-      // 2. Bonds (Dual-Tone Split PBR Rods in Ball-and-Stick, Razor Skeletal Rails in Bond-Line, hidden in Space-Filling)
+      // 2. Instanced Bonds (1 draw call for all cylinder bond halves & stereo dashes + 1 draw call for collars)
       if (!isSpaceFilling) {
+        interface BondCylRecord {
+          pos: THREE.Vector3;
+          quat: THREE.Quaternion;
+          scale: THREE.Vector3;
+          colorHex: string;
+          bondInfo: SelectedBondInfo | null;
+        }
+        interface CollarRecord {
+          pos: THREE.Vector3;
+          quat: THREE.Quaternion;
+          scale: number;
+        }
+
+        const bondCylRecords: BondCylRecord[] = [];
+        const collarRecords: CollarRecord[] = [];
+
+        const computeSplitColorHex = (el: string, isPiRail: boolean, isCoordBond: boolean): string => {
+          if (isCoordBond) return '#FBBF24';
+          const base = _colorScratch.set(getStudioElementColor(el));
+          const silver = new THREE.Color(isBondLine ? 0xe2e8f0 : 0xcbd5e1);
+          if (isBondLine) {
+            if (el === 'C') return isPiRail ? '#38BDF8' : '#DBEAFE';
+            return `#${base.clone().lerp(silver, 0.2).getHexString()}`;
+          }
+          if (el === 'C') return `#${base.clone().lerp(silver, 0.45).getHexString()}`;
+          return `#${base.clone().lerp(silver, 0.25).getHexString()}`;
+        };
+
         const addSplitCylinder = (
           p1: THREE.Vector3,
           p2: THREE.Vector3,
@@ -1173,6 +1380,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
           isPiRail = false,
           withCollar = false,
           bondMeta?: SelectedBondInfo,
+          isCoordBond = false,
         ) => {
           _vDir.subVectors(p2, p1);
           const len = _vDir.length();
@@ -1180,37 +1388,30 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
           const unitDir = _vDir.clone().normalize();
           const mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
           const halfLen = len * 0.5;
-          _quat.setFromUnitVectors(_vUp, unitDir);
+          const q = new THREE.Quaternion().setFromUnitVectors(_vUp, unitDir);
 
-          // Half A
-          const meshA = new THREE.Mesh(cylGeo, getSplitBondMat(elA, isPiRail));
-          meshA.position.addVectors(p1, mid).multiplyScalar(0.5);
-          meshA.scale.set(radius, halfLen, radius);
-          meshA.quaternion.copy(_quat);
-          if (bondMeta && !opts.isMirrorClone) {
-            meshA.userData = { bondInfo: bondMeta };
-            bondMeshes.push(meshA);
-          }
-          subGroup.add(meshA);
+          bondCylRecords.push({
+            pos: new THREE.Vector3().addVectors(p1, mid).multiplyScalar(0.5),
+            quat: q,
+            scale: new THREE.Vector3(radius, halfLen, radius),
+            colorHex: computeSplitColorHex(elA, isPiRail, isCoordBond),
+            bondInfo: bondMeta ?? null,
+          });
 
-          // Half B
-          const meshB = new THREE.Mesh(cylGeo, getSplitBondMat(elB, isPiRail));
-          meshB.position.addVectors(mid, p2).multiplyScalar(0.5);
-          meshB.scale.set(radius, halfLen, radius);
-          meshB.quaternion.copy(_quat);
-          if (bondMeta && !opts.isMirrorClone) {
-            meshB.userData = { bondInfo: bondMeta };
-            bondMeshes.push(meshB);
-          }
-          subGroup.add(meshB);
+          bondCylRecords.push({
+            pos: new THREE.Vector3().addVectors(mid, p2).multiplyScalar(0.5),
+            quat: q,
+            scale: new THREE.Vector3(radius, halfLen, radius),
+            colorHex: computeSplitColorHex(elB, isPiRail, isCoordBond),
+            bondInfo: bondMeta ?? null,
+          });
 
-          // Precision dark metallic micro-collar at the midpoint for Ball-and-Stick single bonds
-          if (withCollar && !isBondLine && elA !== elB) {
-            const collar = new THREE.Mesh(collarGeo, collarMat);
-            collar.position.copy(mid);
-            collar.quaternion.copy(_quat);
-            collar.scale.setScalar(radius / 0.088);
-            subGroup.add(collar);
+          if (withCollar && !isBondLine && elA !== elB && !isCoordBond) {
+            collarRecords.push({
+              pos: mid,
+              quat: q,
+              scale: radius / 0.088,
+            });
           }
         };
 
@@ -1224,6 +1425,12 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
             continue;
           }
 
+          // For 3c-2e banana bonds when effects are visible, render subtle inner guide so the violet banana arc shines
+          const isBananaBond = bond.kind === 'banana' && Boolean(effectsReport);
+          const isCoordBond = coordBondKeySet.has(
+            `${Math.min(bond.fromId, bond.toId)}-${Math.max(bond.fromId, bond.toId)}`,
+          );
+
           _vA.set(a.x, a.y, a.z);
           _vB.set(b.x, b.y, b.z);
           _vDir.subVectors(_vB, _vA);
@@ -1234,8 +1441,6 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
           const refAxis = Math.abs(_vDir.y) < 0.85 ? _vUp : new THREE.Vector3(1, 0, 0);
           _vOrtho1.crossVectors(_vDir, refAxis).normalize();
 
-          // Align double-bond parallel rails into the sp2 substituent plane so C=O and C=C
-          // rails always read side-by-side instead of eclipsing behind each other
           if (bond.order === 2) {
             const findInPlaneNeighbor = (pivot: Atom3D, excludeId: number) => {
               for (const nb of mol.bonds) {
@@ -1264,7 +1469,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
           }
           _vOrtho2.crossVectors(_vDir, _vOrtho1).normalize();
 
-          const singleRadius = isBondLine ? 0.068 : 0.088;
+          const singleRadius = isBananaBond ? 0.045 : isBondLine ? 0.068 : isCoordBond ? 0.095 : 0.088;
           const doubleRadius = isBondLine ? 0.046 : 0.064;
           const doubleOffset = isBondLine ? 0.105 : 0.115;
           const bondInfo: SelectedBondInfo = {
@@ -1276,7 +1481,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
             toElement: b.element,
           };
 
-          if (bond.order === 1 && bond.stereo === 'WEDGE' && !opts.isMirrorClone) {
+          if (bond.order === 1 && bond.stereo === 'WEDGE' && !opts.isMirrorClone && !isBananaBond) {
             const wMesh = new THREE.Mesh(
               wedgeGeo,
               new THREE.MeshPhysicalMaterial({
@@ -1294,28 +1499,32 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
             wMesh.userData = { bondInfo };
             bondMeshes.push(wMesh);
             subGroup.add(wMesh);
-          } else if (bond.order === 1 && bond.stereo === 'DASH' && !opts.isMirrorClone) {
+          } else if (bond.order === 1 && bond.stereo === 'DASH' && !opts.isMirrorClone && !isBananaBond) {
             const dashCount = 6;
-            const dashMat = new THREE.MeshPhysicalMaterial({
-              color: 0x93c5fd,
-              roughness: 0.28,
-              metalness: 0.35,
-              clearcoat: 0.6,
-            });
+            const qDash = new THREE.Quaternion().setFromUnitVectors(_vUp, _vDir);
             for (let i = 1; i <= dashCount; i++) {
               const t = i / (dashCount + 1);
-              const disc = new THREE.Mesh(cylGeo, dashMat);
-              disc.position.lerpVectors(_vA, _vB, t);
               const r = (isBondLine ? 0.055 : 0.068) + 0.085 * t;
-              disc.scale.set(r, 0.048, r);
-              _quat.setFromUnitVectors(_vUp, _vDir);
-              disc.quaternion.copy(_quat);
-              disc.userData = { bondInfo };
-              bondMeshes.push(disc);
-              subGroup.add(disc);
+              bondCylRecords.push({
+                pos: new THREE.Vector3().lerpVectors(_vA, _vB, t),
+                quat: qDash,
+                scale: new THREE.Vector3(r, 0.048, r),
+                colorHex: '#93C5FD',
+                bondInfo,
+              });
             }
           } else if (bond.order === 1) {
-            addSplitCylinder(_vA, _vB, singleRadius, a.element, b.element, false, true, bondInfo);
+            addSplitCylinder(
+              _vA,
+              _vB,
+              singleRadius,
+              a.element,
+              b.element,
+              false,
+              !isBananaBond,
+              bondInfo,
+              isCoordBond,
+            );
           } else if (bond.order === 2) {
             const a1 = _vA.clone().addScaledVector(_vOrtho1, doubleOffset);
             const b1 = _vB.clone().addScaledVector(_vOrtho1, doubleOffset);
@@ -1348,6 +1557,313 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
               bondInfo,
             );
           }
+        }
+
+        if (bondCylRecords.length > 0) {
+          const bondInstMat = new THREE.MeshPhysicalMaterial({
+            color: 0xffffff,
+            roughness: isBondLine ? 0.22 : 0.26,
+            metalness: isBondLine ? 0.32 : 0.42,
+            clearcoat: 0.65,
+            clearcoatRoughness: 0.18,
+            transparent: Boolean(opts.isMirrorClone),
+            opacity: opts.isMirrorClone ? 0.62 : 1.0,
+          });
+          const bondInst = new THREE.InstancedMesh(
+            lodCylGeos[currentLodTier],
+            bondInstMat,
+            bondCylRecords.length,
+          );
+          const bondMetaList: Array<SelectedBondInfo | null> = [];
+          const originalColors: string[] = [];
+
+          for (let i = 0; i < bondCylRecords.length; i++) {
+            const rec = bondCylRecords[i];
+            _mat4.compose(rec.pos, rec.quat, rec.scale);
+            bondInst.setMatrixAt(i, _mat4);
+            bondInst.setColorAt(i, _colorScratch.set(rec.colorHex));
+            bondMetaList.push(rec.bondInfo);
+            originalColors.push(rec.colorHex);
+          }
+          bondInst.instanceMatrix.needsUpdate = true;
+          if (bondInst.instanceColor) bondInst.instanceColor.needsUpdate = true;
+          bondInst.computeBoundingSphere();
+          bondInst.frustumCulled = false;
+          lodTrackedCyls.push(bondInst);
+          subGroup.add(bondInst);
+
+          if (!opts.isMirrorClone) {
+            bondInst.userData = {
+              instanceBondMeta: bondMetaList,
+              instanceOriginalColors: originalColors,
+            };
+            bondMeshes.push(bondInst);
+          }
+        }
+
+        if (collarRecords.length > 0) {
+          const collarMat = new THREE.MeshStandardMaterial({
+            color: 0x1e293b,
+            roughness: 0.35,
+            metalness: 0.65,
+            transparent: Boolean(opts.isMirrorClone),
+            opacity: opts.isMirrorClone ? 0.5 : 1.0,
+          });
+          const collarInst = new THREE.InstancedMesh(collarGeo, collarMat, collarRecords.length);
+          for (let i = 0; i < collarRecords.length; i++) {
+            const cRec = collarRecords[i];
+            _scaleVec.setScalar(cRec.scale);
+            _mat4.compose(cRec.pos, cRec.quat, _scaleVec);
+            collarInst.setMatrixAt(i, _mat4);
+          }
+          collarInst.instanceMatrix.needsUpdate = true;
+          collarInst.computeBoundingSphere();
+          collarInst.frustumCulled = false;
+          subGroup.add(collarInst);
+        }
+      }
+
+      // 2b. 3D Chemical Effects Layer: Intramolecular H-Bonds, Coordinate Bond Arrows (→), 3c–2e Banana Bonds & Steric Clashes
+      if (effectsReport && !isSpaceFilling) {
+        interface DashInstance {
+          pos: THREE.Vector3;
+          quat: THREE.Quaternion;
+          scale: THREE.Vector3;
+          colorHex: string;
+        }
+        const dashInstances: DashInstance[] = [];
+
+        const pushDashedArc = (
+          pStart: THREE.Vector3,
+          pEnd: THREE.Vector3,
+          colorHex: string,
+          segments: number,
+          radius: number,
+          arcLift = 0.08,
+        ) => {
+          for (let s = 0; s < segments; s++) {
+            const t0 = (s + 0.08) / segments;
+            const t1 = (s + 0.62) / segments;
+            const aPt = new THREE.Vector3().lerpVectors(pStart, pEnd, t0);
+            const bPt = new THREE.Vector3().lerpVectors(pStart, pEnd, t1);
+            aPt.y += Math.sin(Math.PI * t0) * arcLift;
+            bPt.y += Math.sin(Math.PI * t1) * arcLift;
+            const dir = new THREE.Vector3().subVectors(bPt, aPt);
+            const segLen = dir.length();
+            if (segLen < 0.01) continue;
+            dir.divideScalar(segLen);
+            dashInstances.push({
+              pos: new THREE.Vector3().addVectors(aPt, bPt).multiplyScalar(0.5),
+              quat: new THREE.Quaternion().setFromUnitVectors(_vUp, dir),
+              scale: new THREE.Vector3(radius, segLen, radius),
+              colorHex,
+            });
+          }
+        };
+
+        for (const hb of effectsReport.hydrogenBonds) {
+          const hA = atomById.get(hb.hydrogenId);
+          const acc = atomById.get(hb.acceptorId);
+          if (!hA || !acc) continue;
+          pushDashedArc(
+            new THREE.Vector3(hA.x, hA.y, hA.z),
+            new THREE.Vector3(acc.x, acc.y, acc.z),
+            '#34D399',
+            7,
+            0.048,
+            0.06,
+          );
+        }
+
+        for (const sc of effectsReport.stericClashes) {
+          const a1 = atomById.get(sc.atomAId);
+          const a2 = atomById.get(sc.atomBId);
+          if (!a1 || !a2) continue;
+          pushDashedArc(
+            new THREE.Vector3(a1.x, a1.y, a1.z),
+            new THREE.Vector3(a2.x, a2.y, a2.z),
+            '#FB7185',
+            6,
+            0.042,
+            0.16,
+          );
+        }
+
+        if (dashInstances.length > 0) {
+          const dashInstMat = new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            emissive: 0x334155,
+            emissiveIntensity: 0.45,
+            roughness: 0.25,
+            metalness: 0.1,
+          });
+          const dashInst = new THREE.InstancedMesh(
+            lodCylGeos[currentLodTier],
+            dashInstMat,
+            dashInstances.length,
+          );
+          for (let i = 0; i < dashInstances.length; i++) {
+            const d = dashInstances[i];
+            _mat4.compose(d.pos, d.quat, d.scale);
+            dashInst.setMatrixAt(i, _mat4);
+            dashInst.setColorAt(i, _colorScratch.set(d.colorHex));
+          }
+          dashInst.instanceMatrix.needsUpdate = true;
+          if (dashInst.instanceColor) dashInst.instanceColor.needsUpdate = true;
+          dashInst.computeBoundingSphere();
+          dashInst.frustumCulled = false;
+          lodTrackedCyls.push(dashInst);
+          subGroup.add(dashInst);
+        }
+
+        // Instanced Coordinate (Dative) Bond Directional Arrowhead Cones (Donor -> Acceptor)
+        if (effectsReport.coordinateBonds.length > 0) {
+          const arrowMat = new THREE.MeshPhysicalMaterial({
+            color: 0xfbbf24,
+            emissive: 0xd97706,
+            emissiveIntensity: 0.55,
+            roughness: 0.2,
+            metalness: 0.25,
+            clearcoat: 0.85,
+          });
+          const arrowInst = new THREE.InstancedMesh(
+            lodConeGeos[currentLodTier],
+            arrowMat,
+            effectsReport.coordinateBonds.length,
+          );
+          for (let i = 0; i < effectsReport.coordinateBonds.length; i++) {
+            const cb = effectsReport.coordinateBonds[i];
+            const dA = atomById.get(cb.donorId);
+            const aA = atomById.get(cb.acceptorId);
+            if (!dA || !aA) continue;
+            _vA.set(dA.x, dA.y, dA.z);
+            _vB.set(aA.x, aA.y, aA.z);
+            _vDir.subVectors(_vB, _vA);
+            const dLen = _vDir.length();
+            if (dLen < 0.05) continue;
+            _vDir.divideScalar(dLen);
+            _vMid.lerpVectors(_vA, _vB, 0.58);
+            _quat.setFromUnitVectors(_vUp, _vDir);
+            _scaleVec.set(0.2, 0.38, 0.2);
+            _mat4.compose(_vMid, _quat, _scaleVec);
+            arrowInst.setMatrixAt(i, _mat4);
+          }
+          arrowInst.instanceMatrix.needsUpdate = true;
+          arrowInst.computeBoundingSphere();
+          arrowInst.frustumCulled = false;
+          lodTrackedCones.push(arrowInst);
+          subGroup.add(arrowInst);
+        }
+
+        // Curved 3c-2e Banana Electron-Density Arcs (e.g. Diborane B-H-B)
+        for (const bb of effectsReport.bananaBonds) {
+          const cA = atomById.get(bb.centerAId);
+          const br = atomById.get(bb.bridgeId);
+          const cB = atomById.get(bb.centerBId);
+          if (!cA || !br || !cB) continue;
+          const pA = new THREE.Vector3(cA.x, cA.y, cA.z);
+          const pB = new THREE.Vector3(cB.x, cB.y, cB.z);
+          const midAB = new THREE.Vector3().addVectors(pA, pB).multiplyScalar(0.5);
+          const pBridge = new THREE.Vector3(br.x, br.y, br.z);
+          const ctrl = midAB.clone().addScaledVector(pBridge.clone().sub(midAB), 1.85);
+          const curve = new THREE.QuadraticBezierCurve3(pA, ctrl, pB);
+          const tubeGeo = new THREE.TubeGeometry(curve, isSoftwareGl ? 16 : 24, 0.145, 12, false);
+          const tubeMat = new THREE.MeshPhysicalMaterial({
+            color: 0xc084fc,
+            emissive: 0x7e22ce,
+            emissiveIntensity: 0.42,
+            roughness: 0.18,
+            metalness: 0.08,
+            clearcoat: 0.9,
+            transparent: true,
+            opacity: 0.62,
+            depthWrite: false,
+          });
+          const bananaMesh = new THREE.Mesh(tubeGeo, tubeMat);
+          bananaMesh.renderOrder = 4;
+          subGroup.add(bananaMesh);
+        }
+      }
+
+      // 2c. Geometry Lock Indicators (Amber Clamp Rings on Locked Bonds + Angle Arcs)
+      if (!opts.isMirrorClone && mol.constraints && !isSpaceFilling) {
+        const activeLengths = mol.constraints.bondLengths.filter((c) => c.locked);
+        if (activeLengths.length > 0) {
+          const clampMat = new THREE.MeshPhysicalMaterial({
+            color: 0xf59e0b,
+            emissive: 0xb45309,
+            emissiveIntensity: 0.65,
+            roughness: 0.22,
+            metalness: 0.45,
+            clearcoat: 0.8,
+          });
+          const clampInst = new THREE.InstancedMesh(
+            collarGeo,
+            clampMat,
+            activeLengths.length * 2,
+          );
+          let clampCount = 0;
+          for (const lc of activeLengths) {
+            const a1 = atomById.get(lc.fromId);
+            const a2 = atomById.get(lc.toId);
+            if (!a1 || !a2) continue;
+            _vA.set(a1.x, a1.y, a1.z);
+            _vB.set(a2.x, a2.y, a2.z);
+            _vDir.subVectors(_vB, _vA);
+            const len = _vDir.length();
+            if (len < 0.05) continue;
+            _vDir.divideScalar(len);
+            _vMid.addVectors(_vA, _vB).multiplyScalar(0.5);
+            _quat.setFromUnitVectors(_vUp, _vDir);
+            const ringScale = isBondLine ? 1.25 : 1.55;
+            _scaleVec.setScalar(ringScale);
+            for (const sign of [-1, 1]) {
+              const pos = _vMid.clone().addScaledVector(_vDir, sign * Math.min(0.14, len * 0.16));
+              _mat4.compose(pos, _quat, _scaleVec);
+              clampInst.setMatrixAt(clampCount++, _mat4);
+            }
+          }
+          if (clampCount > 0) {
+            clampInst.count = clampCount;
+            clampInst.instanceMatrix.needsUpdate = true;
+            clampInst.computeBoundingSphere();
+            clampInst.frustumCulled = false;
+            subGroup.add(clampInst);
+          } else {
+            clampMat.dispose();
+            clampInst.dispose();
+          }
+        }
+
+        const activeAngles = mol.constraints.bondAngles.filter((c) => c.locked);
+        for (const ac of activeAngles) {
+          const aA = atomById.get(ac.atomAId);
+          const aV = atomById.get(ac.vertexId);
+          const aC = atomById.get(ac.atomCId);
+          if (!aA || !aV || !aC) continue;
+          const vPos = new THREE.Vector3(aV.x, aV.y, aV.z);
+          const u1 = new THREE.Vector3(aA.x - aV.x, aA.y - aV.y, aA.z - aV.z).normalize();
+          const u2 = new THREE.Vector3(aC.x - aV.x, aC.y - aV.y, aC.z - aV.z).normalize();
+          const arcPts: THREE.Vector3[] = [];
+          const arcR = 0.64;
+          for (let s = 0; s <= 12; s++) {
+            const t = s / 12;
+            const interp = new THREE.Vector3().lerpVectors(u1, u2, t);
+            if (interp.lengthSq() < 1e-4) {
+              interp.set(-u1.y, u1.x, 0.25);
+            }
+            interp.normalize().multiplyScalar(arcR).add(vPos);
+            arcPts.push(interp);
+          }
+          const arcGeo = new THREE.BufferGeometry().setFromPoints(arcPts);
+          const arcMat = new THREE.LineBasicMaterial({
+            color: 0xf59e0b,
+            transparent: true,
+            opacity: 0.92,
+          });
+          const arcLine = new THREE.Line(arcGeo, arcMat);
+          arcLine.renderOrder = 10;
+          subGroup.add(arcLine);
         }
       }
 
@@ -1727,6 +2243,9 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
       disposeGroupChildren(moleculeGroup);
       atomMeshes.length = 0;
       bondMeshes.length = 0;
+      lodTrackedSpheres.length = 0;
+      lodTrackedCyls.length = 0;
+      lodTrackedCones.length = 0;
 
       const {
         molecule: mol,
@@ -1737,6 +2256,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
         showChiral: chi,
         showSymmetry: sym,
         showHydrogens: hyd,
+        showEffects: eff,
         rulerAtomIds: rIds,
         mirrorOverlay: mOv,
         ghostOverlay: gOv,
@@ -1753,7 +2273,6 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
         arDeskGroup.position.set(ar.offsetX, 0, ar.offsetZ);
         arDeskGroup.scale.setScalar(Math.max(0.6, ar.scale * 0.95));
 
-        // Emerald surface lock when anchored, electric cyan when aiming/repositioning
         const anchorColor = ar.placed && !ar.repositionMode ? 0x34d399 : 0x38bdf8;
         arRingMat.color.setHex(anchorColor);
         arInnerRingMat.color.setHex(anchorColor);
@@ -1785,6 +2304,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
           showChiral: chi,
           showSymmetry: false,
           showHydrogens: hyd,
+          showEffects: false,
           rulerIds: [],
         });
         buildMoleculeMeshes(moleculeGroup, gOv.molecule, {
@@ -1797,6 +2317,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
           showChiral: false,
           showSymmetry: false,
           showHydrogens: hyd,
+          showEffects: false,
           rulerIds: [],
         });
         if (gOv.showMirrorPlane) {
@@ -1829,6 +2350,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
           showChiral: chi,
           showSymmetry: false,
           showHydrogens: hyd,
+          showEffects: false,
           rulerIds: [],
         });
         const mirroredMol: Molecule3D = {
@@ -1845,6 +2367,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
           showChiral: false,
           showSymmetry: false,
           showHydrogens: hyd,
+          showEffects: false,
           rulerIds: [],
         });
 
@@ -1876,10 +2399,12 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
           showChiral: chi,
           showSymmetry: sym,
           showHydrogens: hyd,
+          showEffects: eff,
           rulerIds: rIds,
         });
       }
 
+      containerRef.current?.setAttribute('data-lod-tier', currentLodTier);
       requestRender();
     };
 
@@ -2014,8 +2539,22 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
       raycaster.setFromCamera(pointerNdc, camera);
       const hits = raycaster.intersectObjects(atomMeshes, false);
       if (hits.length > 0) {
-        const hitId = hits[0].object.userData?.atomId;
-        const hitElement = hits[0].object.userData?.element as string | undefined;
+        const hit = hits[0];
+        let hitId: number | undefined;
+        let hitElement: string | undefined;
+        if (
+          typeof hit.instanceId === 'number' &&
+          Array.isArray(hit.object.userData?.instanceAtomMeta)
+        ) {
+          const meta = hit.object.userData.instanceAtomMeta[hit.instanceId] as
+            | { atomId: number; element: string }
+            | undefined;
+          hitId = meta?.atomId;
+          hitElement = meta?.element;
+        } else {
+          hitId = hit.object.userData?.atomId;
+          hitElement = hit.object.userData?.element as string | undefined;
+        }
         if (typeof hitId === 'number') {
           triggerSensoryFeedback('atomSelect', { element: hitElement });
           callbacksRef.current.onSelectBond?.(null);
@@ -2026,30 +2565,69 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
 
       const bondHits = raycaster.intersectObjects(bondMeshes, false);
       if (bondHits.length > 0) {
-        const info = bondHits[0].object.userData?.bondInfo as SelectedBondInfo | undefined;
+        const bHit = bondHits[0];
+        let info: SelectedBondInfo | undefined;
+        if (
+          typeof bHit.instanceId === 'number' &&
+          Array.isArray(bHit.object.userData?.instanceBondMeta)
+        ) {
+          info = bHit.object.userData.instanceBondMeta[bHit.instanceId] ?? undefined;
+        } else {
+          info = bHit.object.userData?.bondInfo as SelectedBondInfo | undefined;
+        }
+
         if (info) {
           triggerSensoryFeedback('bondInteract', {
             bondOrder: info.order,
             bondStereo: info.stereo,
           });
-          // Subtle 240ms luminous pulse on the tapped 3D bond
-          const matchingMeshes = bondMeshes.filter((m) => {
-            const bi = m.userData?.bondInfo as SelectedBondInfo | undefined;
-            return bi && bi.fromId === info.fromId && bi.toId === info.toId;
-          });
-          const originals = matchingMeshes.map((m) => ({ mesh: m, mat: m.material }));
-          matchingMeshes.forEach((m) => {
-            m.material = bondPulseMat;
-          });
+          // Subtle 240ms luminous cyan pulse on the tapped 3D bond (supports both InstancedMesh & Wedge Mesh)
+          const instancedRestores: Array<{
+            inst: THREE.InstancedMesh;
+            indices: Array<{ idx: number; hex: string }>;
+          }> = [];
+          const meshRestores: Array<{ mesh: THREE.Mesh; mat: THREE.Material | THREE.Material[] }> = [];
+
+          for (const m of bondMeshes) {
+            if (m instanceof THREE.InstancedMesh && Array.isArray(m.userData?.instanceBondMeta)) {
+              const metaArr = m.userData.instanceBondMeta as Array<SelectedBondInfo | null>;
+              const origColors = m.userData.instanceOriginalColors as string[];
+              const changed: Array<{ idx: number; hex: string }> = [];
+              for (let idx = 0; idx < metaArr.length; idx++) {
+                const bi = metaArr[idx];
+                if (bi && bi.fromId === info.fromId && bi.toId === info.toId) {
+                  m.setColorAt(idx, _colorScratch.set('#38BDF8'));
+                  changed.push({ idx, hex: origColors[idx] ?? '#CBD5E1' });
+                }
+              }
+              if (changed.length > 0 && m.instanceColor) {
+                m.instanceColor.needsUpdate = true;
+                instancedRestores.push({ inst: m, indices: changed });
+              }
+            } else {
+              const bi = m.userData?.bondInfo as SelectedBondInfo | undefined;
+              if (bi && bi.fromId === info.fromId && bi.toId === info.toId) {
+                meshRestores.push({ mesh: m, mat: m.material });
+                m.material = bondPulseMat;
+              }
+            }
+          }
+
           requestRender();
           clearTimeout(bondPulseTimerId);
           bondPulseTimerId = window.setTimeout(() => {
             if (disposed) return;
-            originals.forEach(({ mesh, mat }) => {
+            for (const { inst, indices } of instancedRestores) {
+              for (const { idx, hex } of indices) {
+                inst.setColorAt(idx, _colorScratch.set(hex));
+              }
+              if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+            }
+            for (const { mesh, mat } of meshRestores) {
               if (mesh.material === bondPulseMat) {
                 mesh.material = mat;
               }
-            });
+            }
             requestRender();
           }, 240);
           callbacksRef.current.onSelectBond?.(info);
@@ -2175,6 +2753,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     showChiral,
     showSymmetry,
     showHydrogens,
+    showEffects,
     rulerAtomIds,
     mirrorOverlay?.enabled,
     mirrorOverlay?.superimposeFactor,
@@ -2248,8 +2827,19 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
       const rc = new THREE.Raycaster();
       rc.setFromCamera(ndc, eng.camera);
       const hits = rc.intersectObjects(eng.atomMeshes, false);
-      if (hits.length > 0 && typeof hits[0].object.userData?.atomId === 'number') {
-        targetAtomId = hits[0].object.userData.atomId;
+      if (hits.length > 0) {
+        const h0 = hits[0];
+        if (
+          typeof h0.instanceId === 'number' &&
+          Array.isArray(h0.object.userData?.instanceAtomMeta)
+        ) {
+          const meta = h0.object.userData.instanceAtomMeta[h0.instanceId] as
+            | { atomId: number }
+            | undefined;
+          if (typeof meta?.atomId === 'number') targetAtomId = meta.atomId;
+        } else if (typeof h0.object.userData?.atomId === 'number') {
+          targetAtomId = h0.object.userData.atomId;
+        }
       }
     }
     onDropBuilderPiece(pieceId, targetAtomId);
@@ -2263,6 +2853,8 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
       data-atom-count={molecule.atoms.length}
       data-view-plane={viewPlane}
       data-render-style={renderStyle}
+      data-instanced="true"
+      data-lod-tier="high"
       data-ar-mode={arConfig?.enabled ? 'true' : 'false'}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}

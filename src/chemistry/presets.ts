@@ -1,6 +1,7 @@
 import type {
   Atom3D,
   Bond3D,
+  BondKind,
   IsomerFamily,
   Molecule3D,
   SymmetryPlane3D,
@@ -17,7 +18,7 @@ function makeMolecule(config: {
   geometricHint?: string;
   symmetryPlanes?: SymmetryPlane3D[];
   atoms: Array<[number, string, number, number, number]>;
-  bonds: Array<[number, number, 1 | 2 | 3, ('NONE' | 'WEDGE' | 'DASH')?]>;
+  bonds: Array<[number, number, 1 | 2 | 3, ('NONE' | 'WEDGE' | 'DASH')?, BondKind?]>;
 }): Molecule3D {
   const rawAtoms: Atom3D[] = config.atoms.map(([id, element, x, y, z]) => ({
     id,
@@ -27,11 +28,12 @@ function makeMolecule(config: {
     z,
     hybridization: element === 'H' ? 'NONE' : 'SP3',
   }));
-  const bonds: Bond3D[] = config.bonds.map(([fromId, toId, order, stereo]) => ({
+  const bonds: Bond3D[] = config.bonds.map(([fromId, toId, order, stereo, kind]) => ({
     fromId,
     toId,
     order,
     stereo: stereo ?? 'NONE',
+    ...(kind ? { kind } : {}),
   }));
 
   const centered = centerAtoms(rawAtoms);
@@ -787,18 +789,345 @@ export const DIMETHYLALLENE: Molecule3D = makeMolecule({
   ],
 });
 
-// 8 Instant JEE Starter Compounds for the 3D Lab Preset Selector
+// 9. o-Nitrophenol (Intramolecular 6-Membered H-Bond Chelate + N->O Coordinate Bond)
+export const O_NITROPHENOL: Molecule3D = makeMolecule({
+  id: 'o-nitrophenol',
+  iupacName: '2-nitrophenol',
+  commonName: 'o-Nitrophenol (H-Bond + N→O)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral',
+  description:
+    'JEE Exception: Intramolecular O–H···O 6-membered chelate H-bond + N→O coordinate bond makes o-nitrophenol steam-volatile with lower BP than p-nitrophenol.',
+  symmetryPlanes: [
+    { center: [0, 0, 0], normal: [0, 0, 1], label: 'σ_h (Planar Chelate)' },
+  ],
+  atoms: [
+    [0, 'C', 1.4, 0.0, 0.0],
+    [1, 'C', 0.7, 1.212, 0.0],
+    [2, 'C', -0.7, 1.212, 0.0],
+    [3, 'C', -1.4, 0.0, 0.0],
+    [4, 'C', -0.7, -1.212, 0.0],
+    [5, 'C', 0.7, -1.212, 0.0],
+    [6, 'O', 2.76, 0.0, 0.0],
+    [7, 'H', 3.04, 0.94, 0.0],
+    [8, 'N', 1.42, 2.48, 0.0],
+    [9, 'O', 2.64, 2.52, 0.0],
+    [10, 'O', 0.78, 3.53, 0.0],
+    [11, 'H', -1.24, 2.15, 0.0],
+    [12, 'H', -2.48, 0.0, 0.0],
+    [13, 'H', -1.24, -2.15, 0.0],
+    [14, 'H', 1.24, -2.15, 0.0],
+  ],
+  bonds: [
+    [0, 1, 2],
+    [1, 2, 1],
+    [2, 3, 2],
+    [3, 4, 1],
+    [4, 5, 2],
+    [5, 0, 1],
+    [0, 6, 1],
+    [6, 7, 1],
+    [1, 8, 1],
+    [8, 9, 1, 'NONE', 'coordinate'],
+    [8, 10, 2],
+    [2, 11, 1],
+    [3, 12, 1],
+    [4, 13, 1],
+    [5, 14, 1],
+  ],
+});
+
+// 10. NH3 -> BF3 Lewis Acid-Base Adduct (Classic Coordinate Bond)
+export const NH3_BF3_ADDUCT: Molecule3D = makeMolecule({
+  id: 'nh3-bf3',
+  iupacName: 'ammonia—trifluoroborane (1/1)',
+  commonName: 'NH₃→BF₃ (Coordinate Bond)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral',
+  description:
+    'JEE Classic Coordinate Bond: N lone pair donates into vacant 2p orbital of B (N→B), switching BF₃ from planar sp² (120°) to tetrahedral sp³ (109.5°).',
+  atoms: [
+    [0, 'N', -0.82, 0.0, 0.0],
+    [1, 'B', 0.82, 0.0, 0.0],
+    [2, 'F', 1.28, 1.3, 0.0],
+    [3, 'F', 1.28, -0.65, 1.13],
+    [4, 'F', 1.28, -0.65, -1.13],
+    [5, 'H', -1.16, -0.95, 0.0],
+    [6, 'H', -1.16, 0.48, 0.82],
+    [7, 'H', -1.16, 0.48, -0.82],
+  ],
+  bonds: [
+    [0, 1, 1, 'NONE', 'coordinate'],
+    [1, 2, 1],
+    [1, 3, 1, 'WEDGE'],
+    [1, 4, 1, 'DASH'],
+    [0, 5, 1],
+    [0, 6, 1, 'WEDGE'],
+    [0, 7, 1, 'DASH'],
+  ],
+});
+
+// 11. Cisplatin cis-[Pt(NH3)2Cl2] (Square-Planar dsp2 Coordination Complex)
+export const CISPLATIN: Molecule3D = makeMolecule({
+  id: 'cisplatin',
+  iupacName: 'cis-diamminedichloroplatinum(II)',
+  commonName: 'Cisplatin [Pt(NH₃)₂Cl₂]',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral',
+  geometricHint: 'cis (Square Planar dsp²)',
+  description:
+    'JEE Coordination Complex: Pt²⁺ (5d⁸) forms 4 square-planar L→Pt coordinate bonds (dsp²). Only the cis isomer binds DNA.',
+  symmetryPlanes: [
+    { center: [0, 0, 0], normal: [0, 0, 1], label: 'σ_h (Square-Planar dsp²)' },
+  ],
+  atoms: [
+    [0, 'Pt', 0.0, 0.0, 0.0],
+    [1, 'Cl', 1.64, 1.64, 0.0],
+    [2, 'Cl', 1.64, -1.64, 0.0],
+    [3, 'N', -1.45, 1.45, 0.0],
+    [4, 'N', -1.45, -1.45, 0.0],
+    [5, 'H', -2.35, 1.15, 0.35],
+    [6, 'H', -1.25, 2.32, 0.45],
+    [7, 'H', -1.55, 1.65, -0.96],
+    [8, 'H', -2.35, -1.15, -0.35],
+    [9, 'H', -1.25, -2.32, -0.45],
+    [10, 'H', -1.55, -1.65, 0.96],
+  ],
+  bonds: [
+    [1, 0, 1, 'NONE', 'coordinate'],
+    [2, 0, 1, 'NONE', 'coordinate'],
+    [3, 0, 1, 'NONE', 'coordinate'],
+    [4, 0, 1, 'NONE', 'coordinate'],
+    [3, 5, 1],
+    [3, 6, 1],
+    [3, 7, 1],
+    [4, 8, 1],
+    [4, 9, 1],
+    [4, 10, 1],
+  ],
+});
+
+// 12. Diborane B2H6 (3-Center 2-Electron Banana Bonds)
+export const DIBORANE: Molecule3D = makeMolecule({
+  id: 'diborane',
+  iupacName: 'diborane(6)',
+  commonName: 'Diborane B₂H₆ (3c–2e Banana)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral',
+  description:
+    'JEE High-Yield Exception: Two electron-deficient 3c–2e B–H–B banana bonds sit perpendicular to the plane of the 4 terminal B–H bonds.',
+  symmetryPlanes: [
+    { center: [0, 0, 0], normal: [0, 0, 1], label: 'σ_h (4 Terminal H Plane)' },
+  ],
+  atoms: [
+    [0, 'B', -0.88, 0.0, 0.0],
+    [1, 'B', 0.88, 0.0, 0.0],
+    [2, 'H', -1.5, 1.02, 0.0],
+    [3, 'H', -1.5, -1.02, 0.0],
+    [4, 'H', 1.5, 1.02, 0.0],
+    [5, 'H', 1.5, -1.02, 0.0],
+    [6, 'H', 0.0, 0.0, 1.0],
+    [7, 'H', 0.0, 0.0, -1.0],
+  ],
+  bonds: [
+    [0, 2, 1],
+    [0, 3, 1],
+    [1, 4, 1],
+    [1, 5, 1],
+    [0, 6, 1, 'WEDGE', 'banana'],
+    [1, 6, 1, 'WEDGE', 'banana'],
+    [0, 7, 1, 'DASH', 'banana'],
+    [1, 7, 1, 'DASH', 'banana'],
+  ],
+});
+
+// 13a. Ethylene Glycol (Gauche 60° — H-Bond Stabilized JEE Exception)
+export const ETHYLENE_GLYCOL_GAUCHE: Molecule3D = makeMolecule({
+  id: 'ethylene-glycol-gauche',
+  iupacName: 'ethane-1,2-diol (gauche)',
+  commonName: 'Ethylene Glycol (Gauche H-Bond)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral',
+  description:
+    'JEE Exception: Intramolecular O–H···O hydrogen bonding makes the Gauche (60°) conformer more stable than Anti (180°).',
+  atoms: [
+    [0, 'C', -0.76, 0.0, 0.0],
+    [1, 'C', 0.76, 0.0, 0.0],
+    [2, 'O', -1.24, 1.33, 0.15],
+    [3, 'O', 1.24, 0.92, 0.98],
+    [4, 'H', -0.56, 1.88, 0.56],
+    [5, 'H', 1.98, 1.4, 0.62],
+    [6, 'H', -1.14, -0.58, 0.84],
+    [7, 'H', -1.14, -0.46, -0.92],
+    [8, 'H', 1.14, 0.24, -0.99],
+    [9, 'H', 1.14, -1.01, 0.22],
+  ],
+  bonds: [
+    [0, 1, 1],
+    [0, 2, 1],
+    [1, 3, 1, 'WEDGE'],
+    [2, 4, 1],
+    [3, 5, 1],
+    [0, 6, 1],
+    [0, 7, 1, 'DASH'],
+    [1, 8, 1, 'DASH'],
+    [1, 9, 1],
+  ],
+});
+
+// 13b. Ethylene Glycol (Anti 180° — Tap Most Stable to flip to Gauche H-Bond!)
+export const ETHYLENE_GLYCOL_ANTI: Molecule3D = makeMolecule({
+  id: 'ethylene-glycol-anti',
+  iupacName: 'ethane-1,2-diol (anti)',
+  commonName: 'Ethylene Glycol (Anti 180°)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral',
+  description:
+    '180° Anti conformer lacks intramolecular H-bonding. Tap Most Stable to switch to the H-bonded Gauche (60°) exception!',
+  atoms: [
+    [0, 'C', -0.76, 0.0, 0.0],
+    [1, 'C', 0.76, 0.0, 0.0],
+    [2, 'O', -1.24, 1.33, 0.0],
+    [3, 'O', 1.24, -1.33, 0.0],
+    [4, 'H', -2.2, 1.3, 0.0],
+    [5, 'H', 2.2, -1.3, 0.0],
+    [6, 'H', -1.14, -0.52, 0.88],
+    [7, 'H', -1.14, -0.52, -0.88],
+    [8, 'H', 1.14, 0.52, 0.88],
+    [9, 'H', 1.14, 0.52, -0.88],
+  ],
+  bonds: [
+    [0, 1, 1],
+    [0, 2, 1],
+    [1, 3, 1],
+    [2, 4, 1],
+    [3, 5, 1],
+    [0, 6, 1, 'WEDGE'],
+    [0, 7, 1, 'DASH'],
+    [1, 8, 1, 'WEDGE'],
+    [1, 9, 1, 'DASH'],
+  ],
+});
+
+// 14a. Acetylacetone Enol Chelate (80% Enol Exception!)
+export const ACETYLACETONE_ENOL: Molecule3D = makeMolecule({
+  id: 'acetylacetone-enol',
+  iupacName: '(3Z)-4-hydroxypent-3-en-2-one',
+  commonName: 'Acetylacetone (Enol Chelate ~80%)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral',
+  description:
+    'JEE Tautomerism Exception: Conjugated C=C–C=O resonance + 6-membered intramolecular O–H···O H-bond makes Enol (~80%) dominate over Keto.',
+  atoms: [
+    [0, 'C', 0.0, -0.68, 0.0],
+    [1, 'C', -1.21, 0.0, 0.0],
+    [2, 'C', 1.24, 0.02, 0.0],
+    [3, 'O', -1.28, 1.35, 0.0],
+    [4, 'O', 1.26, 1.27, 0.0],
+    [5, 'H', -0.32, 1.56, 0.0],
+    [6, 'H', 0.0, -1.76, 0.0],
+    [7, 'C', -2.52, -0.74, 0.0],
+    [8, 'H', -3.36, -0.05, 0.0],
+    [9, 'H', -2.58, -1.37, 0.88],
+    [10, 'H', -2.58, -1.37, -0.88],
+    [11, 'C', 2.55, -0.73, 0.0],
+    [12, 'H', 3.38, -0.03, 0.0],
+    [13, 'H', 2.62, -1.36, 0.88],
+    [14, 'H', 2.62, -1.36, -0.88],
+  ],
+  bonds: [
+    [0, 1, 2],
+    [0, 2, 1],
+    [1, 3, 1],
+    [2, 4, 2],
+    [3, 5, 1],
+    [0, 6, 1],
+    [1, 7, 1],
+    [7, 8, 1],
+    [7, 9, 1],
+    [7, 10, 1],
+    [2, 11, 1],
+    [11, 12, 1],
+    [11, 13, 1],
+    [11, 14, 1],
+  ],
+});
+
+// 14b. Acetylacetone Keto Form (Tap Most Stable to convert to Enol Chelate!)
+export const ACETYLACETONE_KETO: Molecule3D = makeMolecule({
+  id: 'acetylacetone-keto',
+  iupacName: 'pentane-2,4-dione',
+  commonName: 'Acetylacetone (Keto Form)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral',
+  description:
+    'Minor diketone tautomer (~20%). Tap Most Stable to tautomerize into the H-bonded 6-membered Enol chelate exception!',
+  atoms: [
+    [0, 'C', 0.0, -0.68, 0.0],
+    [1, 'C', -1.26, 0.14, 0.12],
+    [2, 'C', 1.26, 0.14, -0.12],
+    [3, 'O', -1.32, 1.35, 0.34],
+    [4, 'O', 1.32, 1.35, -0.34],
+    [5, 'H', 0.0, -1.32, 0.88],
+    [6, 'H', 0.0, -1.32, -0.88],
+    [7, 'C', -2.5, -0.7, 0.0],
+    [8, 'H', -3.36, -0.03, 0.05],
+    [9, 'H', -2.55, -1.33, 0.88],
+    [10, 'H', -2.54, -1.33, -0.88],
+    [11, 'C', 2.5, -0.7, 0.0],
+    [12, 'H', 3.36, -0.03, -0.05],
+    [13, 'H', 2.55, -1.33, 0.88],
+    [14, 'H', 2.54, -1.33, -0.88],
+  ],
+  bonds: [
+    [0, 1, 1],
+    [0, 2, 1],
+    [1, 3, 2],
+    [2, 4, 2],
+    [0, 5, 1, 'WEDGE'],
+    [0, 6, 1, 'DASH'],
+    [1, 7, 1],
+    [7, 8, 1],
+    [7, 9, 1],
+    [7, 10, 1],
+    [2, 11, 1],
+    [11, 12, 1],
+    [11, 13, 1],
+    [11, 14, 1],
+  ],
+});
+
+// Curated JEE Starter Compounds for the 3D Lab Preset Selector
 export const STARTER_PRESETS: Molecule3D[] = [
   LACTIC_ACID_R,
-  TRANS_2_BUTENE,
+  O_NITROPHENOL,
+  NH3_BF3_ADDUCT,
+  CISPLATIN,
+  DIBORANE,
+  ETHYLENE_GLYCOL_ANTI,
+  ETHYLENE_GLYCOL_GAUCHE,
+  ACETYLACETONE_KETO,
+  ACETYLACETONE_ENOL,
   CIS_2_BUTENE,
+  TRANS_2_BUTENE,
+  CYCLOHEXANE_BOAT,
+  CYCLOHEXANE_CHAIR,
   MESO_TARTARIC_ACID,
   CHLOROBUTANE_R,
   BENZENE,
-  CYCLOHEXANE_CHAIR,
   ETHYNE,
   DIMETHYLALLENE,
+  ACETONE_ENOL,
 ];
+
+export const STABLE_STRUCTURE_CATALOG = {
+  trans2Butene: TRANS_2_BUTENE,
+  cyclohexaneChair: CYCLOHEXANE_CHAIR,
+  acetoneKeto: ACETONE_KETO,
+  acetylacetoneEnol: ACETYLACETONE_ENOL,
+  ethyleneGlycolGauche: ETHYLENE_GLYCOL_GAUCHE,
+  oNitrophenol: O_NITROPHENOL,
+};
 
 // 6 Curated Class 11 & 12 JEE Isomer Families
 export const ISOMER_FAMILIES: IsomerFamily[] = [

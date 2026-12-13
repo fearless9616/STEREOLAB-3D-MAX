@@ -7,7 +7,9 @@ import {
   Play,
   RotateCcw,
   SlidersHorizontal,
+  Sparkles,
   Thermometer,
+  X,
 } from 'lucide-react';
 import {
   NEWMAN_GROUP_LIBRARY,
@@ -46,6 +48,7 @@ export const NewmanStudio: React.FC = () => {
   const [showCustomEditor, setShowCustomEditor] = useState<boolean>(false);
   const [axisFlipped, setAxisFlipped] = useState<boolean>(false);
   const [isDraggingWheel, setIsDraggingWheel] = useState<boolean>(false);
+  const [stableNotice, setStableNotice] = useState<string | null>(null);
 
   const wheelSvgRef = useRef<SVGSVGElement | null>(null);
 
@@ -71,6 +74,7 @@ export const NewmanStudio: React.FC = () => {
     setDihedralDeg(preset.defaultAngle);
     setIsPlaying(false);
     setAxisFlipped(false);
+    setStableNotice(null);
     triggerSensoryFeedback('stereoFlip');
   };
 
@@ -80,10 +84,12 @@ export const NewmanStudio: React.FC = () => {
     setFront(prevRear);
     setRear(prevFront);
     setAxisFlipped((v) => !v);
+    setStableNotice(null);
     triggerSensoryFeedback('stereoFlip');
   };
 
   const setSlot = (carbon: 'front' | 'rear', idx: 0 | 1 | 2, val: NewmanGroupId) => {
+    setStableNotice(null);
     if (carbon === 'front') {
       setFront((prev) => {
         const next = [...prev] as NewmanTriplet;
@@ -98,6 +104,35 @@ export const NewmanStudio: React.FC = () => {
       });
     }
     triggerSensoryFeedback('atomSelect', { element: 'C' });
+  };
+
+  const handleSnapMostStable = () => {
+    let bestDeg = 180;
+    let bestEnergy = Infinity;
+    const candidateAngles: number[] = [180, 60, 300];
+    for (let d = 0; d < 360; d += 5) {
+      if (d !== 180 && d !== 60 && d !== 300) candidateAngles.push(d);
+    }
+    for (const d of candidateAngles) {
+      const e = computeCustomNewmanEnergy(d, front, rear).totalKjMol;
+      if (e < bestEnergy - 0.01) {
+        bestEnergy = e;
+        bestDeg = d;
+      }
+    }
+    const bestState = computeCustomNewmanEnergy(bestDeg, front, rear);
+    setIsPlaying(false);
+    setDihedralDeg(bestDeg);
+    const isGaucheException =
+      (bestDeg === 60 || bestDeg === 300) &&
+      (bestState.hasHBond || bestState.hasGaucheEffect);
+    const reason = isGaucheException
+      ? bestState.hasHBond
+        ? `JEE Exception: Intramolecular O–H···O/F H-bond locks Gauche (${bestDeg}°) over Anti (${bestState.totalKjMol.toFixed(1)} kJ/mol).`
+        : `JEE Exception: σ(C–H) → σ*(C–F) Gauche Effect hyperconjugation stabilizes Gauche (${bestDeg}°, ${bestState.totalKjMol.toFixed(1)} kJ/mol).`
+      : `Lowest-energy ${bestState.conformationName} conformer at φ = ${bestDeg}° (${bestState.totalKjMol.toFixed(1)} kJ/mol).`;
+    setStableNotice(reason);
+    triggerSensoryFeedback('stereoFlip');
   };
 
   const updateAngleFromPointer = (clientX: number, clientY: number) => {
@@ -363,7 +398,16 @@ export const NewmanStudio: React.FC = () => {
               </p>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="newman-most-stable-btn"
+                onClick={handleSnapMostStable}
+                className="h-8 px-2.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/50 text-xs font-semibold text-emerald-700 dark:text-[#34D399] flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Most Stable</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -411,6 +455,23 @@ export const NewmanStudio: React.FC = () => {
               </select>
             </div>
           </div>
+
+          {stableNotice && (
+            <div
+              data-testid="newman-most-stable-banner"
+              className="flex items-start justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-500/12 border border-emerald-500/40 text-xs text-emerald-800 dark:text-emerald-200"
+            >
+              <span className="leading-snug">{stableNotice}</span>
+              <button
+                type="button"
+                onClick={() => setStableNotice(null)}
+                aria-label="Dismiss stability notice"
+                className="text-emerald-700 dark:text-emerald-300 hover:opacity-80 shrink-0 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           {/* Side-by-side Newman Wheel + Sawhorse 3D-Perspective SVG */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">

@@ -3,6 +3,7 @@ import type {
   Bond3D,
   BondStereo,
   BuilderPiece,
+  GeometryConstraints,
   Hybridization,
   LocalStereoSummary,
   Molecule3D,
@@ -1511,6 +1512,7 @@ export function attachBuilderPiece(
 
   const centered = centerAtoms(atoms);
   const { annotatedAtoms, summary } = analyzeLocalStereochemistry(centered, bonds);
+  const nextConstraints = pruneGeometryConstraints(molecule.constraints, annotatedAtoms, bonds);
 
   return {
     ...molecule,
@@ -1520,6 +1522,7 @@ export function attachBuilderPiece(
     molecularWeight: summary.molecularWeight,
     atoms: annotatedAtoms,
     bonds,
+    constraints: nextConstraints,
     symmetryPlanes: [],
     source: 'BUILDER',
   };
@@ -1582,6 +1585,44 @@ export function cycleBondOrderInMolecule(
   };
 }
 
+export function pruneGeometryConstraints(
+  constraints: GeometryConstraints | undefined,
+  atoms: Atom3D[],
+  bonds: Bond3D[],
+): GeometryConstraints | undefined {
+  if (!constraints) return undefined;
+  const atomIds = new Set(atoms.map((a) => a.id));
+  const bondPairSet = new Set(
+    bonds.map((b) => `${Math.min(b.fromId, b.toId)}-${Math.max(b.fromId, b.toId)}`),
+  );
+
+  const bondLengths = constraints.bondLengths.filter((c) => {
+    if (!atomIds.has(c.fromId) || !atomIds.has(c.toId) || c.fromId === c.toId) return false;
+    return bondPairSet.has(`${Math.min(c.fromId, c.toId)}-${Math.max(c.fromId, c.toId)}`);
+  });
+
+  const bondAngles = constraints.bondAngles.filter((c) => {
+    if (
+      !atomIds.has(c.atomAId) ||
+      !atomIds.has(c.vertexId) ||
+      !atomIds.has(c.atomCId) ||
+      c.atomAId === c.vertexId ||
+      c.atomCId === c.vertexId ||
+      c.atomAId === c.atomCId
+    ) {
+      return false;
+    }
+    const leg1 = `${Math.min(c.atomAId, c.vertexId)}-${Math.max(c.atomAId, c.vertexId)}`;
+    const leg2 = `${Math.min(c.atomCId, c.vertexId)}-${Math.max(c.atomCId, c.vertexId)}`;
+    return bondPairSet.has(leg1) && bondPairSet.has(leg2);
+  });
+
+  if (bondLengths.length === 0 && bondAngles.length === 0) {
+    return undefined;
+  }
+  return { bondLengths, bondAngles };
+}
+
 export function deleteAtomFromMolecule(
   molecule: Molecule3D,
   atomId: number,
@@ -1596,12 +1637,18 @@ export function deleteAtomFromMolecule(
     centered,
     remainingBonds,
   );
+  const nextConstraints = pruneGeometryConstraints(
+    molecule.constraints,
+    annotatedAtoms,
+    remainingBonds,
+  );
   return {
     ...molecule,
     iupacName: `Custom Structure (${summary.formula})`,
     commonName: 'Builder Compound',
     atoms: annotatedAtoms,
     bonds: remainingBonds,
+    constraints: nextConstraints,
     formula: summary.formula,
     molecularWeight: summary.molecularWeight,
     symmetryPlanes: [],

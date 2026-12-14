@@ -292,4 +292,42 @@ test('computeCyclohexaneChairFlip reproduces canonical chair-flip energies and A
   assert.ok(chair2Tbu.equatorialPercentAt298K > 99.9);
 });
 
+test('all curated starter presets have zero false-positive valence warnings and non-negative DBE', async () => {
+  const { STARTER_PRESETS } = await import('./presets');
+  for (const preset of STARTER_PRESETS) {
+    const { summary } = analyzeLocalStereochemistry(preset.atoms, preset.bonds);
+    assert.deepEqual(
+      summary.valenceWarnings,
+      [],
+      `Unexpected valence warning in ${preset.id}: ${summary.valenceWarnings.join('; ')}`,
+    );
+    assert.ok(
+      summary.dbe >= 0,
+      `Expected non-negative DBE for ${preset.id}, got ${summary.dbe}`,
+    );
+  }
+});
+
+test('valence checker still flags genuinely over-valent carbon, nitrogen, oxygen, and non-bridging hydrogen', () => {
+  const badAtoms = [
+    { id: 0, element: 'C', x: 0, y: 0, z: 0, hybridization: 'SP3' as const },
+    { id: 1, element: 'H', x: 1, y: 0, z: 0, hybridization: 'NONE' as const },
+    { id: 2, element: 'H', x: -1, y: 0, z: 0, hybridization: 'NONE' as const },
+    { id: 3, element: 'H', x: 0, y: 1, z: 0, hybridization: 'NONE' as const },
+    { id: 4, element: 'H', x: 0, y: -1, z: 0, hybridization: 'NONE' as const },
+    { id: 5, element: 'H', x: 0, y: 0, z: 1, hybridization: 'NONE' as const },
+  ];
+  const badBonds = [
+    { fromId: 0, toId: 1, order: 1 as const, stereo: 'NONE' as const },
+    { fromId: 0, toId: 2, order: 1 as const, stereo: 'NONE' as const },
+    { fromId: 0, toId: 3, order: 1 as const, stereo: 'NONE' as const },
+    { fromId: 0, toId: 4, order: 1 as const, stereo: 'NONE' as const },
+    { fromId: 0, toId: 5, order: 1 as const, stereo: 'NONE' as const },
+  ];
+  const res = analyzeLocalStereochemistry(badAtoms, badBonds);
+  assert.equal(res.summary.valenceWarnings.length, 1);
+  assert.match(res.summary.valenceWarnings[0], /C#0 exceeds standard valence/);
+});
+
+
 

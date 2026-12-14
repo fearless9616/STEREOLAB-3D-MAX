@@ -62,6 +62,23 @@ import {
   triggerSensoryFeedback,
   type SensoryPreferences,
 } from './services/sensoryFeedback';
+import {
+  readOnboardingSession,
+  readSavedLocalProfiles,
+  saveOnboardingSession,
+  shouldShowAuthGate,
+  signOutOnboardingSession,
+  TERMS_VERSION,
+  upsertSavedLocalProfile,
+  type LocalScholarProfile,
+  type OnboardingSession,
+  type StudyTrack,
+} from './services/onboardingGate';
+import { WelcomeAuthScreen } from './components/WelcomeAuthScreen';
+import {
+  TermsAndIntegrationsModal,
+  type LegalModalTab,
+} from './components/TermsAndIntegrationsModal';
 
 const THEME_STORAGE_KEY = 'stereolab_theme_mode';
 const MASTERED_TOPICS_KEY = 'stereolab_mastered_topics_v1';
@@ -179,10 +196,21 @@ export default function App() {
   const [quizStats, setQuizStats] = useState<QuizStats>(DEFAULT_QUIZ_STATS);
   const [lastExportedAt, setLastExportedAt] = useState<string | null>(null);
 
-  // Standard Firebase Auth state (openid, email, profile only)
+  // Standard Firebase Auth state (openid, email, profile only) + First-Visit Onboarding Gate
   const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [onboardingSession, setOnboardingSession] = useState<OnboardingSession | null>(() =>
+    readOnboardingSession(),
+  );
+  const [savedProfiles, setSavedProfiles] = useState<LocalScholarProfile[]>(() =>
+    readSavedLocalProfiles(),
+  );
+  const [legalModal, setLegalModal] = useState<{ open: boolean; tab: LegalModalTab }>({
+    open: false,
+    tab: 'terms',
+  });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
@@ -229,6 +257,7 @@ export default function App() {
 
     const unsub = subscribeAuthState((u) => {
       setUser(u);
+      setAuthReady(true);
     });
     return () => {
       unsub();
@@ -332,12 +361,25 @@ export default function App() {
     await saveQuizStatsLocal(nextStats);
   };
 
-  const handleGoogleSignIn = async () => {
+  const handleGoogleSignIn = async (studyTrack: StudyTrack = 'JEE Mains & Advanced') => {
     setAuthLoading(true);
     setAuthError(null);
     try {
       const signedInUser = await signInWithGoogle();
       setUser(signedInUser);
+      const now = new Date().toISOString();
+      const nextSession = saveOnboardingSession({
+        signedIn: true,
+        mode: 'google',
+        displayName: signedInUser.displayName || signedInUser.email?.split('@')[0] || 'Scholar',
+        email: signedInUser.email ?? undefined,
+        studyTrack: onboardingSession?.studyTrack ?? studyTrack,
+        acceptedTerms: true,
+        termsVersion: TERMS_VERSION,
+        acceptedAt: onboardingSession?.acceptedAt ?? now,
+        lastLoginAt: now,
+      });
+      setOnboardingSession(nextSession);
     } catch (err) {
       setAuthError(
         err instanceof Error ? err.message : 'Google Sign-In was cancelled or failed.',
@@ -347,9 +389,57 @@ export default function App() {
     }
   };
 
+  const handleLocalAuthSuccess = (payload: {
+    displayName: string;
+    email?: string;
+    studyTrack: StudyTrack;
+  }) => {
+    const now = new Date().toISOString();
+    const updatedProfiles = upsertSavedLocalProfile(payload);
+    setSavedProfiles(updatedProfiles);
+    const nextSession = saveOnboardingSession({
+      signedIn: true,
+      mode: 'local',
+      displayName: payload.displayName,
+      email: payload.email,
+      studyTrack: payload.studyTrack,
+      acceptedTerms: true,
+      termsVersion: TERMS_VERSION,
+      acceptedAt: now,
+      lastLoginAt: now,
+    });
+    setOnboardingSession(nextSession);
+    setAuthError(null);
+    setActiveModule('home');
+    triggerSensoryFeedback('quizCorrect');
+  };
+
+  const handleAcceptTermsForSignedInGoogle = (studyTrack: StudyTrack) => {
+    if (!user) return;
+    const now = new Date().toISOString();
+    const nextSession = saveOnboardingSession({
+      signedIn: true,
+      mode: 'google',
+      displayName: user.displayName || user.email?.split('@')[0] || 'Scholar',
+      email: user.email ?? undefined,
+      studyTrack,
+      acceptedTerms: true,
+      termsVersion: TERMS_VERSION,
+      acceptedAt: now,
+      lastLoginAt: now,
+    });
+    setOnboardingSession(nextSession);
+  };
+
   const handleSignOut = async () => {
-    await signOutUser();
-    setUser(null);
+    if (user) {
+      await signOutUser();
+      setUser(null);
+    }
+    const nextSession = signOutOnboardingSession(onboardingSession);
+    setOnboardingSession(nextSession);
+    setSettingsOpen(false);
+    setChatOpen(false);
   };
 
   const handleShareJsonBackup = async (): Promise<string> => {
@@ -384,6 +474,53 @@ export default function App() {
     setSavedScans(reloaded.scans);
     setQuizStats(reloaded.quizStats);
   };
+
+  const searchQuery = typeof window !== 'undefined' ? window.location.search : '';
+  const showAuthGate = shouldShowAuthGate({
+    hasFirebaseUser: Boolean(user),
+    session: onboardingSession,
+    searchQuery,
+  });
+
+  const activeDisplayName =
+    user?.displayName ||
+    (onboardingSession?.signedIn ? onboardingSession.displayName : null);
+
+  if (!authReady && showAuthGate) {
+    return (
+      <AppErrorBoundary>
+        <div className="min-h-[100dvh] w-full bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center p-6">
+          <div className="flex items-center gap-3">
+            <BrandLogo size="md" />
+            <span className="font-editorial text-xl font-semibold">StereoLab 3D</span>
+          </div>
+        </div>
+      </AppErrorBoundary>
+    );
+  }
+
+  if (showAuthGate) {
+    return (
+      <AppErrorBoundary>
+        <WelcomeAuthScreen
+          activeTheme={activeTheme}
+          onSelectTheme={setThemeId}
+          authLoading={authLoading}
+          authError={authError}
+          savedProfiles={savedProfiles}
+          initialAcceptedTerms={Boolean(
+            onboardingSession?.acceptedTerms &&
+              onboardingSession.termsVersion === TERMS_VERSION,
+          )}
+          existingFirebaseName={user?.displayName ?? user?.email ?? null}
+          existingFirebaseEmail={user?.email ?? null}
+          onGoogleContinue={(track) => handleGoogleSignIn(track)}
+          onLocalAuthSuccess={handleLocalAuthSuccess}
+          onAcceptTermsForSignedInGoogle={handleAcceptTermsForSignedInGoogle}
+        />
+      </AppErrorBoundary>
+    );
+  }
 
   return (
     <AppErrorBoundary>
@@ -539,7 +676,7 @@ export default function App() {
               aria-label="Open Settings and Gemini API Key"
               className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-lg bg-transparent hover:bg-[var(--bg-surface-muted)]/70 hover:border-[var(--border-strong)] border border-[var(--border-hairline)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {user ? (
+              {activeDisplayName ? (
                 <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-emerald-500 dark:text-[#34D399]" />
               ) : (
                 <Settings
@@ -548,7 +685,7 @@ export default function App() {
                 />
               )}
               <span className="hidden sm:inline">
-                {user ? user.displayName?.split(' ')[0] || 'Settings' : 'Settings'}
+                {activeDisplayName ? activeDisplayName.split(' ')[0] : 'Settings'}
               </span>
             </button>
           </div>
@@ -559,7 +696,7 @@ export default function App() {
           <div key={activeModule} className="h-full min-h-0 view-enter">
           {activeModule === 'home' && (
             <HomeWorkspace
-              userName={user?.displayName}
+              userName={activeDisplayName}
               activeMolecule={activeMolecule}
               activeTheme={activeTheme}
               onSelectTheme={setThemeId}
@@ -674,10 +811,10 @@ export default function App() {
           </div>
         </main>
 
-        {/* Spacious 5-Column Mobile Bottom Dock (< 768px only) */}
+        {/* Compact 5-Column Mobile Bottom Dock (< 768px only) */}
         <nav
           aria-label="Mobile navigation"
-          className="md:hidden shrink-0 w-full max-w-full min-h-[60px] px-1.5 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] bg-[var(--bg-surface)] border-t border-[var(--border-hairline)] grid grid-cols-5 items-center gap-1"
+          className="md:hidden shrink-0 w-full max-w-full min-h-[52px] px-1.5 pt-0.5 pb-[max(0.25rem,env(safe-area-inset-bottom))] bg-[var(--bg-surface)] border-t border-[var(--border-hairline)] grid grid-cols-5 items-center gap-1"
         >
           {NAV_ITEMS.map(({ id, shortLabel, icon: Icon }) => {
             const active = activeModule === id;
@@ -696,12 +833,12 @@ export default function App() {
                       }
                     : undefined
                 }
-                className={`min-w-0 w-full min-h-[46px] flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl text-[11px] font-semibold transition-colors whitespace-nowrap overflow-hidden cursor-pointer ${
+                className={`min-w-0 w-full min-h-[44px] flex flex-col items-center justify-center gap-0.5 py-1 px-1 rounded-xl text-[10px] font-semibold transition-colors whitespace-nowrap overflow-hidden cursor-pointer ${
                   active ? '' : 'text-[var(--text-secondary)]'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
-                <span className="leading-[1.2] truncate max-w-full">{shortLabel}</span>
+                <span className="leading-[1.15] truncate max-w-full">{shortLabel}</span>
               </button>
             );
           })}
@@ -714,7 +851,7 @@ export default function App() {
           user={user}
           authLoading={authLoading}
           authError={authError}
-          onGoogleSignIn={handleGoogleSignIn}
+          onGoogleSignIn={() => handleGoogleSignIn()}
           onSignOut={handleSignOut}
           lastExportedAt={lastExportedAt}
           onShareJsonBackup={handleShareJsonBackup}
@@ -725,6 +862,19 @@ export default function App() {
             scans: savedScans.length,
             quizAnswered: quizStats.totalAnswered,
           }}
+          onboardingSession={onboardingSession}
+          onOpenLegalModal={(tab) => {
+            setSettingsOpen(false);
+            setLegalModal({ open: true, tab });
+          }}
+        />
+
+        {/* Terms & Conditions + Integrations Directory Modal */}
+        <TermsAndIntegrationsModal
+          open={legalModal.open}
+          initialTab={legalModal.tab}
+          acceptedAt={onboardingSession?.acceptedAt ?? null}
+          onClose={() => setLegalModal((prev) => ({ ...prev, open: false }))}
         />
 
         {/* Quick Keyboard Command Palette (Ctrl+K / Cmd+K) */}

@@ -39,6 +39,8 @@ import {
   type SensoryPreferences,
 } from '../services/sensoryFeedback';
 import { BrandLogo } from './BrandLogo';
+import { TERMS_VERSION, type OnboardingSession } from '../services/onboardingGate';
+import type { LegalModalTab } from './TermsAndIntegrationsModal';
 
 interface SettingsAuthModalProps {
   open: boolean;
@@ -53,6 +55,8 @@ interface SettingsAuthModalProps {
   onDownloadJsonBackup: () => Promise<string>;
   onImportJsonFile: (file: File) => Promise<void>;
   localCounts: { molecules: number; scans: number; quizAnswered: number };
+  onboardingSession?: OnboardingSession | null;
+  onOpenLegalModal?: (tab: LegalModalTab) => void;
 }
 
 export const SettingsAuthModal: React.FC<SettingsAuthModalProps> = ({
@@ -68,6 +72,8 @@ export const SettingsAuthModal: React.FC<SettingsAuthModalProps> = ({
   onDownloadJsonBackup,
   onImportJsonFile,
   localCounts,
+  onboardingSession,
+  onOpenLegalModal,
 }) => {
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const [backupFeedback, setBackupFeedback] = useState<string | null>(null);
@@ -673,12 +679,73 @@ export const SettingsAuthModal: React.FC<SettingsAuthModalProps> = ({
               </div>
             )}
 
+            {!user && onboardingSession?.signedIn && (
+              <div className="p-4 rounded-2xl bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-[var(--text-primary)] truncate flex items-center gap-1.5">
+                    <ShieldCheck className="w-4 h-4 text-emerald-500 dark:text-[#34D399] shrink-0" />
+                    <span>{onboardingSession.displayName}</span>
+                  </p>
+                  <p className="text-xs text-[var(--text-secondary)] truncate">
+                    {onboardingSession.studyTrack}
+                    {onboardingSession.email ? ` · ${onboardingSession.email}` : ''}
+                  </p>
+                  <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                    Local Study Profile · Private on-device IndexedDB vault
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  data-testid="settings-sign-out-btn"
+                  onClick={() => void onSignOut()}
+                  className="px-3.5 py-1.5 rounded-xl bg-rose-500/12 border border-rose-500/40 text-xs font-semibold text-rose-600 dark:text-[#FB7185] flex items-center gap-1.5 cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+            )}
+
             {authError && (
               <p className="text-xs text-rose-500 dark:text-[#FB7185] bg-rose-500/10 border border-rose-500/40 rounded-2xl p-3">
                 {authError}
               </p>
             )}
           </section>
+
+          {/* 4. Terms & Conditions and Platform Integrations */}
+          {onOpenLegalModal && (
+            <section className="p-4 rounded-2xl bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-0.5 min-w-0">
+                <p className="text-xs font-bold text-[var(--text-primary)]">
+                  Terms &amp; Platform Integrations
+                </p>
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  {onboardingSession?.acceptedTerms
+                    ? `Terms v${onboardingSession.termsVersion || TERMS_VERSION} accepted on ${new Date(onboardingSession.acceptedAt).toLocaleDateString()}`
+                    : `Terms & Conditions v${TERMS_VERSION}`}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  data-testid="settings-open-terms-btn"
+                  onClick={() => onOpenLegalModal('terms')}
+                  className="h-8 px-3 rounded-lg bg-[var(--bg-surface)] hover:border-[var(--accent-primary)] border border-[var(--border-hairline)] text-xs font-semibold text-[var(--text-primary)] cursor-pointer"
+                >
+                  Terms
+                </button>
+                <button
+                  type="button"
+                  data-testid="settings-open-integrations-btn"
+                  onClick={() => onOpenLegalModal('integrations')}
+                  className="h-8 px-3 rounded-lg bg-[var(--bg-surface)] hover:border-[var(--accent-primary)] border border-[var(--border-hairline)] text-xs font-semibold text-[var(--text-primary)] cursor-pointer"
+                >
+                  Integrations
+                </button>
+              </div>
+            </section>
+          )}
 
           {/* 3. Local IndexedDB + Manual JSON Export / Web Share / Import */}
           <section className="p-4 rounded-2xl bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] space-y-3.5">

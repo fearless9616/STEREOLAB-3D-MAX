@@ -1097,9 +1097,148 @@ export const ACETYLACETONE_KETO: Molecule3D = makeMolecule({
   ],
 });
 
+// 15. VSEPR Geometry Showcase Presets (NH3, H2O, SF4, ClF3, XeF4, BrF5)
+export const AMMONIA_VSEPR: Molecule3D = makeMolecule({
+  id: 'ammonia-vsepr',
+  iupacName: 'azane',
+  commonName: 'Ammonia (NH₃ · Trigonal Pyramidal)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral',
+  description:
+    'VSEPR SN=4 (3 BP + 1 LP): Axial lone-pair repulsion compresses H–N–H bond angles from 109.5° down to 107°.',
+  atoms: [
+    [0, 'N', 0, 0.26, 0],
+    [1, 'H', 0.94, -0.13, 0],
+    [2, 'H', -0.47, -0.13, 0.81],
+    [3, 'H', -0.47, -0.13, -0.81],
+  ],
+  bonds: [
+    [0, 1, 1],
+    [0, 2, 1, 'WEDGE'],
+    [0, 3, 1, 'DASH'],
+  ],
+});
+
+export const WATER_VSEPR: Molecule3D = makeMolecule({
+  id: 'water-vsepr',
+  iupacName: 'oxidane',
+  commonName: 'Water (H₂O · Bent 104.5°)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral',
+  description:
+    'VSEPR SN=4 (2 BP + 2 LP): Strong LP–LP > LP–BP repulsion compresses H–O–H angle down to 104.5°.',
+  atoms: [
+    [0, 'O', 0, 0.14, 0],
+    [1, 'H', 0.76, -0.45, 0],
+    [2, 'H', -0.76, -0.45, 0],
+  ],
+  bonds: [
+    [0, 1, 1],
+    [0, 2, 1],
+  ],
+});
+
+export const SF4_VSEPR: Molecule3D = makeMolecule({
+  id: 'sf4-vsepr',
+  iupacName: 'tetrafluoro-lambda4-sulfane',
+  commonName: 'SF₄ (Seesaw · sp³d)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral',
+  description:
+    'VSEPR SN=5 (4 BP + 1 LP): Lone pair occupies an equatorial site (Bent rule), bending axial S–F slightly (~173°) and compressing equatorial F–S–F to ~102°.',
+  atoms: [
+    [0, 'S', 0, 0, 0],
+    [1, 'F', 0, 1.64, 0.14],
+    [2, 'F', 0, -1.64, 0.14],
+    [3, 'F', 1.22, 0, 0.98],
+    [4, 'F', -1.22, 0, 0.98],
+  ],
+  bonds: [
+    [0, 1, 1],
+    [0, 2, 1],
+    [0, 3, 1, 'WEDGE'],
+    [0, 4, 1, 'WEDGE'],
+  ],
+});
+
+export const CLF3_VSEPR: Molecule3D = makeMolecule({
+  id: 'clf3-vsepr',
+  iupacName: 'trifluoro-lambda3-chlorane',
+  commonName: 'ClF₃ (Bent T-Shape · 87.5°)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral',
+  description:
+    'VSEPR SN=5 (3 BP + 2 LP): Two equatorial lone pairs sit 120° apart to avoid 90° LP–LP repulsion, pushing axial Cl–F inward to ~87.5°.',
+  atoms: [
+    [0, 'Cl', 0, 0, 0],
+    [1, 'F', 0.08, 1.7, 0],
+    [2, 'F', 0.08, -1.7, 0],
+    [3, 'F', 1.6, 0, 0],
+  ],
+  bonds: [
+    [0, 1, 1],
+    [0, 2, 1],
+    [0, 3, 1],
+  ],
+});
+
+export const XEF4_VSEPR: Molecule3D = makeMolecule({
+  id: 'xef4-vsepr',
+  iupacName: 'tetrafluoroxenon',
+  commonName: 'XeF₄ (Square Planar · sp³d²)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral',
+  description:
+    'VSEPR SN=6 (4 BP + 2 LP): Two lone pairs occupy opposite trans axial positions (180°), leaving four Xe–F bonds perfectly square planar (90°, μ = 0).',
+  atoms: [
+    [0, 'Xe', 0, 0, 0],
+    [1, 'F', 1.94, 0, 0],
+    [2, 'F', -1.94, 0, 0],
+    [3, 'F', 0, 0, 1.94],
+    [4, 'F', 0, 0, -1.94],
+  ],
+  bonds: [
+    [0, 1, 1],
+    [0, 2, 1],
+    [0, 3, 1, 'WEDGE'],
+    [0, 4, 1, 'DASH'],
+  ],
+});
+
+export const BRF5_VSEPR: Molecule3D = makeMolecule({
+  id: 'brf5-vsepr',
+  iupacName: 'pentafluoro-lambda5-bromane',
+  commonName: 'BrF₅ (Square Pyramidal · sp³d²)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral',
+  description:
+    'VSEPR SN=6 (5 BP + 1 LP): Axial lone pair pushes all four basal Br–F bonds slightly upward toward the apical F (~84.8° < 90°).',
+  atoms: [
+    [0, 'Br', 0, 0, 0],
+    [1, 'F', 0, 1.69, 0],
+    [2, 'F', 1.77, 0.16, 0],
+    [3, 'F', -1.77, 0.16, 0],
+    [4, 'F', 0, 0.16, 1.77],
+    [5, 'F', 0, 0.16, -1.77],
+  ],
+  bonds: [
+    [0, 1, 1],
+    [0, 2, 1],
+    [0, 3, 1],
+    [0, 4, 1, 'WEDGE'],
+    [0, 5, 1, 'DASH'],
+  ],
+});
+
 // Curated JEE Starter Compounds for the 3D Lab Preset Selector
 export const STARTER_PRESETS: Molecule3D[] = [
   LACTIC_ACID_R,
+  AMMONIA_VSEPR,
+  WATER_VSEPR,
+  SF4_VSEPR,
+  CLF3_VSEPR,
+  XEF4_VSEPR,
+  BRF5_VSEPR,
   O_NITROPHENOL,
   NH3_BF3_ADDUCT,
   CISPLATIN,

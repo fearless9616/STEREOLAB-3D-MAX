@@ -20,6 +20,7 @@ export const CPK_COLORS: Record<string, string> = {
   Fe: '#F97316',
   Cu: '#EA580C',
   Pt: '#CBD5E1',
+  Xe: '#22D3EE',
 };
 
 export function getCpkColor(element: string): string {
@@ -40,6 +41,7 @@ export const COVALENT_RADII: Record<string, number> = {
   B: 0.45,
   Si: 0.52,
   Pt: 0.62,
+  Xe: 0.6,
 };
 
 export function getAtomRadius(element: string): number {

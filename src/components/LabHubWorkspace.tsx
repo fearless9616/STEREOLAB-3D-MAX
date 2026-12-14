@@ -69,13 +69,14 @@ export const LabHubWorkspace: React.FC<LabHubWorkspaceProps> = ({
   const TABS: Array<{
     id: LabHubTab;
     label: string;
+    shortLabel: string;
     icon: React.ComponentType<{ className?: string }>;
   }> = [
-    { id: 'builder', label: '3D Builder & AR', icon: Atom },
-    { id: 'compare', label: 'Side-by-Side 3D', icon: Columns2 },
-    { id: 'scan', label: 'AI Photo Scan', icon: ScanLine },
-    { id: 'mo', label: 'MO Orbitals (σ/π)', icon: Activity },
-    { id: 'conformers', label: 'Chair Flip & Newman', icon: Hexagon },
+    { id: 'builder', label: '3D Builder & AR', shortLabel: '3D Builder', icon: Atom },
+    { id: 'compare', label: 'Side-by-Side 3D', shortLabel: 'Compare', icon: Columns2 },
+    { id: 'scan', label: 'AI Photo Scan', shortLabel: 'AI Scan', icon: ScanLine },
+    { id: 'mo', label: 'MO Orbitals (σ/π)', shortLabel: 'Orbitals', icon: Activity },
+    { id: 'conformers', label: 'Chair Flip & Newman', shortLabel: 'Chair Flip', icon: Hexagon },
   ];
 
   const isFullViewportStage = activeTab === 'builder';
@@ -90,14 +91,14 @@ export const LabHubWorkspace: React.FC<LabHubWorkspaceProps> = ({
     >
       {/* Compact Lab Sub-Switcher */}
       <div
-        className={`${isFullViewportStage ? 'shrink-0' : ''} bg-[var(--bg-surface)] border-b border-[var(--border-hairline)] px-4 sm:px-6 py-2`}
+        className={`${isFullViewportStage ? 'shrink-0' : ''} bg-[var(--bg-surface)] border-b border-[var(--border-hairline)] px-2.5 sm:px-6 py-1.5 sm:py-2`}
       >
         <div
           role="tablist"
           aria-label="3D Lab modes"
-          className="max-w-7xl mx-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar"
+          className="max-w-7xl mx-auto flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar"
         >
-          {TABS.map(({ id, label, icon: Icon }) => {
+          {TABS.map(({ id, label, shortLabel, icon: Icon }) => {
             const active = activeTab === id;
             return (
               <button
@@ -116,14 +117,15 @@ export const LabHubWorkspace: React.FC<LabHubWorkspaceProps> = ({
                       }
                     : undefined
                 }
-                className={`studio-tab-btn h-8 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 border whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`studio-tab-btn h-7 sm:h-8 px-2.5 sm:px-3 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-semibold flex items-center gap-1.5 border whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? 'shadow-xs'
                     : 'bg-[var(--bg-surface-muted)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span>{label}</span>
+                <span className="sm:hidden">{shortLabel}</span>
+                <span className="hidden sm:inline">{label}</span>
               </button>
             );
           })}

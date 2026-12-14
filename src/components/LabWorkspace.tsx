@@ -13,10 +13,13 @@ import {
   EyeOff,
   FlipHorizontal2,
   GitBranch,
+  Info,
   Layers,
   Loader2,
   Lock,
+  Maximize2,
   MessageSquare,
+  Minimize2,
   PanelRightClose,
   PanelRightOpen,
   Plus,
@@ -66,6 +69,7 @@ import {
 } from '../chemistry/presets';
 import { analyzeCondensedFormula } from '../chemistry/condensedFormula';
 import { analyzeMolecularEffects3D } from '../chemistry/molecularEffects3D';
+import { analyzeMoleculeVsepr3D } from '../chemistry/vsepr3D';
 import {
   computeMostStableStructure,
   type MostStableResult,
@@ -112,6 +116,12 @@ interface LabWorkspaceProps {
 
 type DockTab = 'studio' | 'builder' | 'condensed';
 
+const isVseprFocusedMolecule = (mol: Molecule3D): boolean => {
+  if (mol.id.includes('vsepr')) return true;
+  const hasCarbon = mol.atoms.some((a) => a.element === 'C');
+  return !hasCarbon && mol.atoms.length <= 8;
+};
+
 export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
   molecule,
   onChangeMolecule,
@@ -139,12 +149,20 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
   );
   const [showHydrogens, setShowHydrogens] = useState(true);
   const [showEffects, setShowEffects] = useState(true);
+  const [showVsepr, setShowVsepr] = useState(() => isVseprFocusedMolecule(molecule));
   const [stabilityBanner, setStabilityBanner] = useState<MostStableResult | null>(null);
   const skipBannerClearRef = useRef(false);
 
-  // Sleek Dock & Drawer States (unobstructed 3D stage by default!)
+  // Viewport Breathing Room & Focus Modes
+  const [hudVisible, setHudVisible] = useState(true);
+  const [hudDetailsOpen, setHudDetailsOpen] = useState(false);
+  const [zenMode, setZenMode] = useState(false);
+
+  // Sleek Dock & Drawer States (starts collapsed on phones so 3D stage fills the screen!)
   const [dockTab, setDockTab] = useState<DockTab>('studio');
-  const [dockExpanded, setDockExpanded] = useState(true);
+  const [dockExpanded, setDockExpanded] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true,
+  );
   const [chartOpen, setChartOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1280 : false,
@@ -160,6 +178,15 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
     mq.addEventListener('change', handleViewportChange);
     return () => mq.removeEventListener('change', handleViewportChange);
   }, []);
+
+  useEffect(() => {
+    if (!zenMode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setZenMode(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [zenMode]);
 
   useEffect(() => {
     if (initialArOpen) {
@@ -234,6 +261,11 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
     [displayMolecule],
   );
 
+  const vseprReport = useMemo(
+    () => analyzeMoleculeVsepr3D(displayMolecule, selectedAtomId),
+    [displayMolecule, selectedAtomId],
+  );
+
   useEffect(() => {
     setAiAnalysis(null);
     setAiError(null);
@@ -249,6 +281,8 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
     setSelectedAngleIdForLock('');
     setRulerAtomIds([]);
     setShowSymmetry(Boolean(molecule.symmetryPlanes && molecule.symmetryPlanes.length > 0));
+    setShowVsepr(isVseprFocusedMolecule(molecule));
+    setHudDetailsOpen(false);
     if (skipBannerClearRef.current) {
       skipBannerClearRef.current = false;
     } else {
@@ -585,7 +619,7 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
       `# ${displayMolecule.iupacName} (${displayMolecule.commonName})`,
       `- **Molecular Formula:** ${localStereo.formula} (${localStereo.molecularWeight} g/mol)`,
       `- **Condensed Formula:** ${condensedReport.condensedFormula}`,
-      `- **Bonds:** ${condensedReport.sigmaBonds} σ, ${condensedReport.piBonds} π · **DBE:** ${localStereo.dbe}`,
+      `- **Bonds:** ${condensedReport.sigmaBonds} σ, ${condensedReport.piBonds} π${localStereo.dbe >= 0 ? ` · **DBE:** ${localStereo.dbe}` : ''}`,
       `- **Optical Activity:** ${aiAnalysis?.opticalActivity || localStereo.opticalActivity}`,
       `- **Geometric (E/Z):** ${aiAnalysis?.geometricInfo?.configuration || localStereo.geometricConfig}`,
       `- **Hybridization:** sp³(${localStereo.hybridizationCounts.SP3}) · sp²(${localStereo.hybridizationCounts.SP2}) · sp(${localStereo.hybridizationCounts.SP})`,
@@ -705,10 +739,32 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
     }
   };
 
+  const activeEffectsCount =
+    effectsReport.hydrogenBonds.length +
+    effectsReport.coordinateBonds.length +
+    effectsReport.bananaBonds.length +
+    effectsReport.stericClashes.length;
+
+  const hasVseprSummary =
+    showVsepr &&
+    renderStyle !== 'space-filling' &&
+    Boolean(vseprReport.focalSummary) &&
+    vseprReport.lonePairs.length > 0;
+
+  const hasExpandableInsights =
+    (showEffects && activeEffectsCount > 0) || hasVseprSummary;
+
   return (
-    <div className="flex flex-col h-full w-full max-w-full min-w-0 min-h-0 bg-[#050814] text-[#F1F5F9] overflow-hidden">
-      {/* Sleek Single-Row Lab Command Header (No double-stacked clutter) */}
-      <div className="shrink-0 w-full max-w-full px-2.5 sm:px-4 py-2 bg-[var(--bg-surface)] text-[var(--text-primary)] border-b border-[var(--border-hairline)] flex items-center justify-between gap-1.5 sm:gap-2.5 z-20 min-w-0">
+    <div
+      className={
+        zenMode
+          ? 'fixed inset-0 z-[70] flex flex-col w-full h-full bg-[#050814] text-[#F1F5F9] overflow-hidden'
+          : 'flex flex-col h-full w-full max-w-full min-w-0 min-h-0 bg-[#050814] text-[#F1F5F9] overflow-hidden'
+      }
+    >
+      {/* Sleek Single-Row Lab Command Header (hidden in Fullscreen Focus mode for pure 3D canvas) */}
+      {!zenMode && (
+      <div className="shrink-0 w-full max-w-full px-2 sm:px-4 py-1.5 sm:py-2 bg-[var(--bg-surface)] text-[var(--text-primary)] border-b border-[var(--border-hairline)] flex items-center justify-between gap-1.5 sm:gap-2.5 z-20 min-w-0">
         {/* Left: Preset Switcher + Clean Unboxed Identity */}
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <select
@@ -722,7 +778,7 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
               const found = STARTER_PRESETS.find((p) => p.id === e.target.value);
               if (found) onChangeMolecule({ ...found }, true);
             }}
-            className="h-8 px-2 sm:px-2.5 rounded-lg bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] text-xs font-semibold text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)] min-w-0 flex-1 sm:flex-none max-w-[126px] sm:max-w-[195px] truncate cursor-pointer"
+            className="h-8 px-2 sm:px-2.5 rounded-lg bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] text-xs font-semibold text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)] min-w-0 flex-1 sm:flex-none max-w-[180px] sm:max-w-[205px] truncate cursor-pointer"
           >
             {!STARTER_PRESETS.some((p) => p.id === displayMolecule.id) && (
               <option value="custom">Custom Structure</option>
@@ -746,14 +802,14 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                 {localStereo.formula}
               </span>
               <span className="hidden xl:inline font-mono-tabular text-[11px] text-[var(--text-muted)] whitespace-nowrap shrink-0">
-                · DBE {localStereo.dbe} · {localStereo.molecularWeight} g/mol
+                {localStereo.dbe >= 0 ? `· DBE ${localStereo.dbe} ` : ''}· {localStereo.molecularWeight} g/mol
               </span>
             </div>
           </div>
         </div>
 
         {/* Right: Essential Compact Lab Actions */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           <div className="hidden sm:flex items-center rounded-lg bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] p-0.5">
             <button
               type="button"
@@ -806,7 +862,7 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
             onClick={() => setChartOpen(true)}
             data-testid="open-condensed-chart-btn"
             aria-label="Open condensed formula chart"
-            className="h-8 px-2 sm:px-3 rounded-lg bg-[var(--bg-surface-muted)] hover:border-[var(--accent-primary)] border border-[var(--border-hairline)] text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            className="hidden sm:flex h-8 px-2 sm:px-3 rounded-lg bg-[var(--bg-surface-muted)] hover:border-[var(--accent-primary)] border border-[var(--border-hairline)] text-xs font-semibold text-[var(--text-primary)] items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
           >
             <TableProperties
               className="w-3.5 h-3.5 shrink-0"
@@ -854,6 +910,7 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
           </button>
         </div>
       </div>
+      )}
 
       {/* Main Workspace: Full-Bleed High-Tech 3D Stage + Optional Slide-Over Inspector */}
       <div className="flex-1 min-h-0 flex relative overflow-hidden">
@@ -878,6 +935,7 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                 showSymmetry={showSymmetry}
                 showHydrogens={showHydrogens}
                 showEffects={showEffects}
+                showVsepr={showVsepr}
                 rulerAtomIds={rulerAtomIds}
                 mirrorOverlay={{
                   enabled: mirrorEnabled,
@@ -888,212 +946,315 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
               <div className="w-full h-full bg-[#050814]" />
             )}
 
-            {/* Top-Left Floating High-Tech Style Switcher & Live Condensed Formula HUD (SOLID rgba, ZERO backdrop-blur over WebGL) */}
-            <div className="absolute top-2.5 sm:top-3 left-2.5 right-2.5 sm:left-3 sm:right-auto z-20 flex flex-col gap-1.5 sm:max-w-[calc(100%-24px)] pointer-events-none">
-              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#0B1022]/95 border border-white/12 shadow-lg pointer-events-auto w-fit max-w-full overflow-x-auto no-scrollbar">
-                {(
-                  [
-                    ['ball-and-stick', 'Ball & Stick'],
-                    ['bond-line', 'Bond-Line 3D'],
-                    ['space-filling', 'Space-Fill'],
-                  ] as const
-                ).map(([styleId, label]) => {
-                  const active = renderStyle === styleId;
-                  return (
-                    <button
-                      key={styleId}
-                      type="button"
-                      data-testid={`render-style-${styleId}`}
-                      onClick={() => setRenderStyle(styleId)}
-                      style={
-                        active
-                          ? {
-                              backgroundColor: 'var(--accent-primary)',
-                              color: 'var(--accent-contrast)',
-                            }
-                          : undefined
-                      }
-                      className={`px-2.5 sm:px-3 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                        active
-                          ? 'shadow-xs'
-                          : 'text-[#CBD5E1] hover:text-white hover:bg-white/8'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
+            {/* Unified Non-Overlapping Top Viewport Bar (Left minimal chip + Right Clean/Fullscreen controls) */}
+            <div className="absolute top-2.5 left-2.5 right-2.5 z-20 flex items-start justify-between gap-2 pointer-events-none">
+              {/* Left: Single-Line Compact HUD Strip & Optional Popover */}
+              <div className="min-w-0 flex-1 flex flex-col items-start gap-1.5 pointer-events-none">
+                {hudVisible && (
+                  <>
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#0B1022]/88 border border-white/10 shadow-md pointer-events-auto max-w-full">
+                      {zenMode && (
+                        <select
+                          aria-label="Switch preset molecule in focus mode"
+                          value={
+                            STARTER_PRESETS.some((p) => p.id === displayMolecule.id)
+                              ? displayMolecule.id
+                              : 'custom'
+                          }
+                          onChange={(e) => {
+                            const found = STARTER_PRESETS.find((p) => p.id === e.target.value);
+                            if (found) onChangeMolecule({ ...found }, true);
+                          }}
+                          className="h-6 px-1.5 rounded-md bg-white/8 border border-white/12 text-[11px] font-semibold text-white min-w-0 max-w-[155px] sm:max-w-[190px] truncate cursor-pointer"
+                        >
+                          {!STARTER_PRESETS.some((p) => p.id === displayMolecule.id) && (
+                            <option value="custom" className="bg-[#0B1022]">Custom</option>
+                          )}
+                          {STARTER_PRESETS.map((p) => (
+                            <option key={p.id} value={p.id} className="bg-[#0B1022]">
+                              {p.commonName}
+                            </option>
+                          ))}
+                        </select>
+                      )}
 
-              {/* Live Condensed Formula Strip */}
-              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#0B1022]/92 border border-white/10 pointer-events-auto w-fit max-w-full">
-                <span className="text-[10px] font-semibold text-[#94A3B8] shrink-0">
-                  Condensed
-                </span>
-                <span
-                  data-testid="live-condensed-formula"
-                  className="font-mono-tabular text-xs font-bold text-[#38BDF8] truncate"
-                >
-                  {condensedReport.condensedFormula}
-                </span>
-                {selectedBond && (() => {
-                  const a1 = displayMolecule.atoms.find((a) => a.id === selectedBond.fromId);
-                  const a2 = displayMolecule.atoms.find((a) => a.id === selectedBond.toId);
-                  const sym = selectedBond.order === 3 ? '≡' : selectedBond.order === 2 ? '=' : '–';
-                  const distNum = a1 && a2 ? measureDistance(a1, a2) : null;
-                  const dist = distNum !== null ? `${distNum} Å` : '';
-                  const lockId = bondLengthConstraintId(selectedBond.fromId, selectedBond.toId);
-                  const existingLock = activeLengthConstraints.find((c) => c.id === lockId);
-                  const isLocked = Boolean(existingLock?.locked);
-                  return (
-                    <span className="inline-flex items-center gap-1.5 border-l border-white/15 pl-2 whitespace-nowrap shrink-0">
                       <span
-                        data-testid="selected-bond-readout"
-                        className="font-mono-tabular text-[11px] font-semibold text-emerald-300"
+                        data-testid="live-condensed-formula"
+                        className={`${zenMode ? 'hidden sm:inline' : 'inline'} font-mono-tabular text-[11px] sm:text-xs font-bold text-[#38BDF8] truncate`}
                       >
-                        {selectedBond.fromElement}{sym}{selectedBond.toElement}{dist ? ` · ${dist}` : ''}
+                        {condensedReport.condensedFormula}
                       </span>
+
+                      <span className="hidden md:inline font-mono-tabular text-[10px] text-[#94A3B8] whitespace-nowrap shrink-0">
+                        · {condensedReport.sigmaBonds}σ {condensedReport.piBonds}π
+                      </span>
+
                       <button
                         type="button"
-                        data-testid="hud-lock-selected-bond-btn"
-                        onClick={() => {
-                          if (existingLock) {
-                            handleToggleConstraintLock('length', lockId);
-                          } else if (distNum !== null) {
-                            handleLockBondLength(selectedBond.fromId, selectedBond.toId, distNum);
-                          }
-                          setDockTab('builder');
-                          setDockExpanded(true);
-                          setBuilderShowLocks(true);
-                        }}
-                        aria-label={isLocked ? 'Unlock selected bond length' : 'Lock selected bond length'}
-                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-1 border transition-colors cursor-pointer ${
-                          isLocked
-                            ? 'bg-amber-500/20 border-amber-400/60 text-amber-300'
-                            : 'bg-white/8 border-white/15 text-[#CBD5E1] hover:text-white'
-                        }`}
+                        onClick={() => void handleCopyCondensed()}
+                        title="Copy condensed formula"
+                        aria-label="Copy condensed formula"
+                        className={`${zenMode ? 'hidden sm:inline-flex' : 'inline-flex'} text-[#94A3B8] hover:text-white transition-colors shrink-0 cursor-pointer`}
                       >
-                        {isLocked ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5" />}
-                        <span>{isLocked ? 'Locked' : 'Lock'}</span>
+                        {copiedFormula ? (
+                          <Check className="w-3 h-3 text-[#34D399]" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
                       </button>
-                    </span>
-                  );
-                })()}
-                {activeLockedCount > 0 && (
-                  <button
-                    type="button"
-                    data-testid="hud-active-locks-btn"
-                    onClick={() => {
-                      setDockTab('builder');
-                      setDockExpanded(true);
-                      setBuilderShowLocks(true);
-                    }}
-                    className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/50 text-amber-300 hover:bg-amber-500/30 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <Lock className="w-2.5 h-2.5" />
-                    <span>{activeLockedCount} Locked</span>
-                  </button>
-                )}
-                <span className="hidden sm:inline font-mono-tabular text-[10px] text-[#94A3B8] whitespace-nowrap shrink-0">
-                  · {condensedReport.sigmaBonds}σ {condensedReport.piBonds}π
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void handleCopyCondensed()}
-                  title="Copy condensed formula"
-                  className="text-[#94A3B8] hover:text-white transition-colors shrink-0 cursor-pointer"
-                >
-                  {copiedFormula ? (
-                    <Check className="w-3.5 h-3.5 text-[#34D399]" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )}
-                </button>
-              </div>
 
-              {/* Most Stable Structure Feedback Banner (Solid dark, zero backdrop-blur over WebGL) */}
-              {stabilityBanner && (
-                <div
-                  data-testid="most-stable-banner"
-                  className="pointer-events-auto max-w-[440px] px-3 py-2 rounded-xl bg-[#07231B]/95 border border-[#34D399]/60 shadow-lg flex items-start gap-2.5"
-                >
-                  <Sparkles className="w-4 h-4 text-[#34D399] shrink-0 mt-0.5" />
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-xs font-bold text-[#ECFDF5]">
-                        {stabilityBanner.targetLabel}
-                      </span>
-                      {stabilityBanner.energyGainKjMol < 0 && (
-                        <span className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#34D399]/20 text-[#6EE7B7]">
-                          ΔE {stabilityBanner.energyGainKjMol.toFixed(1)} kJ/mol
-                        </span>
+                      {selectedBond && (() => {
+                        const a1 = displayMolecule.atoms.find((a) => a.id === selectedBond.fromId);
+                        const a2 = displayMolecule.atoms.find((a) => a.id === selectedBond.toId);
+                        const sym = selectedBond.order === 3 ? '≡' : selectedBond.order === 2 ? '=' : '–';
+                        const distNum = a1 && a2 ? measureDistance(a1, a2) : null;
+                        const dist = distNum !== null ? `${distNum} Å` : '';
+                        const lockId = bondLengthConstraintId(selectedBond.fromId, selectedBond.toId);
+                        const existingLock = activeLengthConstraints.find((c) => c.id === lockId);
+                        const isLocked = Boolean(existingLock?.locked);
+                        return (
+                          <span className="inline-flex items-center gap-1.5 border-l border-white/15 pl-1.5 whitespace-nowrap shrink-0">
+                            <span
+                              data-testid="selected-bond-readout"
+                              className="font-mono-tabular text-[11px] font-semibold text-emerald-300"
+                            >
+                              {selectedBond.fromElement}{sym}{selectedBond.toElement}{dist ? ` ${dist}` : ''}
+                            </span>
+                            <button
+                              type="button"
+                              data-testid="hud-lock-selected-bond-btn"
+                              onClick={() => {
+                                if (existingLock) {
+                                  handleToggleConstraintLock('length', lockId);
+                                } else if (distNum !== null) {
+                                  handleLockBondLength(selectedBond.fromId, selectedBond.toId, distNum);
+                                }
+                                setZenMode(false);
+                                setDockTab('builder');
+                                setDockExpanded(true);
+                                setBuilderShowLocks(true);
+                              }}
+                              aria-label={isLocked ? 'Unlock selected bond length' : 'Lock selected bond length'}
+                              className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-1 border transition-colors cursor-pointer ${
+                                isLocked
+                                  ? 'bg-amber-500/20 border-amber-400/60 text-amber-300'
+                                  : 'bg-white/8 border-white/15 text-[#CBD5E1] hover:text-white'
+                              }`}
+                            >
+                              {isLocked ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5" />}
+                              <span>{isLocked ? 'Locked' : 'Lock'}</span>
+                            </button>
+                          </span>
+                        );
+                      })()}
+
+                      {activeLockedCount > 0 && (
+                        <button
+                          type="button"
+                          data-testid="hud-active-locks-btn"
+                          onClick={() => {
+                            setZenMode(false);
+                            setDockTab('builder');
+                            setDockExpanded(true);
+                            setBuilderShowLocks(true);
+                          }}
+                          className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/50 text-amber-300 hover:bg-amber-500/30 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <Lock className="w-2.5 h-2.5" />
+                          <span>{activeLockedCount}</span>
+                        </button>
                       )}
-                      {stabilityBanner.isJeeException && (
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-400/20 text-[#FCD34D]">
-                          JEE Exception
-                        </span>
+
+                      {hasExpandableInsights && (
+                        <button
+                          type="button"
+                          data-testid="toggle-hud-insights-btn"
+                          onClick={() => setHudDetailsOpen((v) => !v)}
+                          aria-expanded={hudDetailsOpen}
+                          aria-label={hudDetailsOpen ? 'Hide molecular effects and VSEPR details' : 'Show molecular effects and VSEPR details'}
+                          className={`ml-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold flex items-center gap-1 border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                            hudDetailsOpen
+                              ? 'bg-amber-500/25 border-amber-400/60 text-[#FDE68A]'
+                              : 'bg-white/6 border-white/12 text-[#CBD5E1] hover:text-white'
+                          }`}
+                        >
+                          <Info className="w-3 h-3 shrink-0" />
+                          <span>
+                            {hasVseprSummary
+                              ? vseprReport.focalSummary!.molecularShape.split(' ')[0]
+                              : `${activeEffectsCount}× FX`}
+                          </span>
+                        </button>
                       )}
                     </div>
-                    <p className="text-[11px] leading-snug text-[#D1FAE5]">
-                      {stabilityBanner.reason}
-                    </p>
-                  </div>
+
+                    {/* Expandable On-Demand Insights Popover (only opens when user taps Info chip!) */}
+                    {hudDetailsOpen && !stabilityBanner && hasExpandableInsights && (
+                      <div
+                        data-testid="hud-insights-popover"
+                        className="pointer-events-auto max-w-[320px] sm:max-w-[440px] p-2.5 rounded-xl bg-[#0B1022]/96 border border-white/14 shadow-xl space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-[#E2E8F0]">
+                            3D Electronic &amp; Steric Readout
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setHudDetailsOpen(false)}
+                            aria-label="Close readout details"
+                            className="text-[#94A3B8] hover:text-white cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        {hasVseprSummary && vseprReport.focalSummary && (
+                          <div
+                            data-testid="vsepr-hud-strip"
+                            className="p-2 rounded-lg bg-amber-500/10 border border-amber-400/25 space-y-0.5"
+                          >
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-mono-tabular text-[10px] font-bold text-[#FDE68A]">
+                                {vseprReport.focalSummary.element} · {vseprReport.focalSummary.hybridizationLabel}
+                              </span>
+                              <span className="font-mono-tabular text-[11px] font-bold text-white">
+                                {vseprReport.focalSummary.molecularShape}
+                              </span>
+                            </div>
+                            <p className="font-mono-tabular text-[10px] text-[#CBD5E1]">
+                              {vseprReport.focalSummary.bondPairs} BP + {vseprReport.focalSummary.lonePairs} LP ·{' '}
+                              {vseprReport.focalSummary.idealVsActualAngle} · {vseprReport.focalSummary.repulsionHierarchy}
+                            </p>
+                          </div>
+                        )}
+
+                        {showEffects && activeEffectsCount > 0 && (
+                          <div data-testid="lab-effects-strip" className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {effectsReport.hydrogenBonds.length > 0 && (
+                                <span className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#34D399]/18 text-[#6EE7B7]">
+                                  {effectsReport.hydrogenBonds.length}× H-Bond
+                                </span>
+                              )}
+                              {effectsReport.coordinateBonds.length > 0 && (
+                                <span className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#FBBF24]/18 text-[#FDE68A]">
+                                  {effectsReport.coordinateBonds.length}× Coord →
+                                </span>
+                              )}
+                              {effectsReport.bananaBonds.length > 0 && (
+                                <span className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#C084FC]/20 text-[#E9D5FF]">
+                                  {effectsReport.bananaBonds.length}× 3c–2e Banana
+                                </span>
+                              )}
+                              {effectsReport.stericClashes.length > 0 && (
+                                <span className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#FB7185]/20 text-[#FECDD3]">
+                                  {effectsReport.stericClashes.length}× Steric Clash
+                                </span>
+                              )}
+                            </div>
+                            {effectsReport.exceptions[0] && (
+                              <p className="text-[11px] text-[#CBD5E1] leading-snug">
+                                {effectsReport.exceptions[0].title}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Most Stable Structure Feedback Banner (shown only after tapping Most Stable) */}
+                    {stabilityBanner && (
+                      <div
+                        data-testid="most-stable-banner"
+                        className="pointer-events-auto max-w-[320px] sm:max-w-[440px] px-3 py-2 rounded-xl bg-[#07231B]/95 border border-[#34D399]/60 shadow-lg flex items-start gap-2.5"
+                      >
+                        <Sparkles className="w-4 h-4 text-[#34D399] shrink-0 mt-0.5" />
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-bold text-[#ECFDF5]">
+                              {stabilityBanner.targetLabel}
+                            </span>
+                            {stabilityBanner.energyGainKjMol < 0 && (
+                              <span className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#34D399]/20 text-[#6EE7B7]">
+                                ΔE {stabilityBanner.energyGainKjMol.toFixed(1)} kJ/mol
+                              </span>
+                            )}
+                            {stabilityBanner.isJeeException && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-400/20 text-[#FCD34D]">
+                                JEE Exception
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] leading-snug text-[#D1FAE5]">
+                            {stabilityBanner.reason}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setStabilityBanner(null)}
+                          aria-label="Dismiss stability banner"
+                          className="text-[#6EE7B7] hover:text-white shrink-0 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+
+              {/* Right: Compact Viewport Controls (Clean View + Fullscreen Focus) & Active Selection Telemetry */}
+              <div className="shrink-0 flex flex-col items-end gap-1.5 pointer-events-auto">
+                <div className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-[#0B1022]/88 border border-white/12 shadow-md">
+                  {zenMode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setViewPlane('FREE');
+                        setResetTrigger((n) => n + 1);
+                      }}
+                      title="Reset 3D camera"
+                      aria-label="Reset 3D camera"
+                      className="w-7 h-7 rounded-lg flex items-center justify-center text-[#CBD5E1] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => setStabilityBanner(null)}
-                    aria-label="Dismiss stability banner"
-                    className="text-[#6EE7B7] hover:text-white shrink-0 cursor-pointer"
+                    data-testid="toggle-3d-hud-btn"
+                    onClick={() => {
+                      setHudVisible((v) => !v);
+                      setHudDetailsOpen(false);
+                    }}
+                    title={hudVisible ? 'Hide 3D overlays (Clean view)' : 'Show 3D overlays'}
+                    aria-label={hudVisible ? 'Hide 3D overlays' : 'Show 3D overlays'}
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                      !hudVisible
+                        ? 'bg-[#38BDF8]/20 text-[#38BDF8]'
+                        : 'text-[#CBD5E1] hover:text-white hover:bg-white/10'
+                    }`}
                   >
-                    <X className="w-3.5 h-3.5" />
+                    {hudVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="toggle-3d-focus-btn"
+                    onClick={() => setZenMode((v) => !v)}
+                    title={zenMode ? 'Exit fullscreen 3D view' : 'Expand fullscreen 3D view'}
+                    aria-label={zenMode ? 'Exit fullscreen 3D view' : 'Expand fullscreen 3D view'}
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                      zenMode
+                        ? 'bg-[#7C5CFF] text-white'
+                        : 'text-[#CBD5E1] hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    {zenMode ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
                   </button>
                 </div>
-              )}
 
-              {/* Active 3D Bonding Effects Strip (H-Bond, Coordinate, Banana, Steric) */}
-              {!stabilityBanner &&
-                showEffects &&
-                (effectsReport.hydrogenBonds.length > 0 ||
-                  effectsReport.coordinateBonds.length > 0 ||
-                  effectsReport.bananaBonds.length > 0 ||
-                  effectsReport.stericClashes.length > 0) && (
-                  <div
-                    data-testid="lab-effects-strip"
-                    className="pointer-events-auto inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#0B1022]/94 border border-white/12 shadow-md max-w-[460px]"
-                  >
-                    {effectsReport.hydrogenBonds.length > 0 && (
-                      <span className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#34D399]/18 text-[#6EE7B7]">
-                        {effectsReport.hydrogenBonds.length}× H-Bond
-                      </span>
-                    )}
-                    {effectsReport.coordinateBonds.length > 0 && (
-                      <span className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#FBBF24]/18 text-[#FDE68A]">
-                        {effectsReport.coordinateBonds.length}× Coord →
-                      </span>
-                    )}
-                    {effectsReport.bananaBonds.length > 0 && (
-                      <span className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#C084FC]/20 text-[#E9D5FF]">
-                        {effectsReport.bananaBonds.length}× 3c–2e Banana
-                      </span>
-                    )}
-                    {effectsReport.stericClashes.length > 0 && (
-                      <span className="font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#FB7185]/20 text-[#FECDD3]">
-                        {effectsReport.stericClashes.length}× Steric Clash
-                      </span>
-                    )}
-                    {effectsReport.exceptions[0] && (
-                      <span className="text-[11px] font-medium text-[#CBD5E1] truncate max-w-[260px]">
-                        {effectsReport.exceptions[0].title}
-                      </span>
-                    )}
-                  </div>
-                )}
-            </div>
-
-            {/* Top-Right Compact Telemetry Pill (Selected atom / Ruler / Mirror slider) */}
-            {(selectedAtom || rulerMode || mirrorEnabled) && (
-              <div className="absolute top-3 right-3 z-20 flex flex-col items-end gap-1.5 max-w-[260px]">
-                {selectedAtom && (
-                  <div className="px-3 py-1.5 rounded-xl bg-[#0B1022]/95 border border-[#38BDF8]/45 text-[11px] font-mono-tabular text-[#E2E8F0] flex items-center gap-2 shadow-lg">
+                {hudVisible && selectedAtom && (
+                  <div className="px-2.5 py-1 rounded-lg bg-[#0B1022]/92 border border-[#38BDF8]/40 text-[11px] font-mono-tabular text-[#E2E8F0] flex items-center gap-1.5 shadow-md">
                     <span className="font-bold text-[#38BDF8]">
                       {selectedAtom.element}#{selectedAtom.id}
                     </span>
@@ -1111,14 +1272,14 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                 )}
 
                 {rulerMode && (
-                  <div className="px-3 py-1.5 rounded-xl bg-[#0B1022]/95 border border-[#2DD4BF]/50 text-[11px] font-mono-tabular text-[#2DD4BF] shadow-lg">
+                  <div className="px-2.5 py-1 rounded-lg bg-[#0B1022]/92 border border-[#2DD4BF]/50 text-[11px] font-mono-tabular text-[#2DD4BF] shadow-md">
                     {rulerMeasurement || 'Tap 2 atoms (Å) or 3 atoms (°)'}
                   </div>
                 )}
 
                 {mirrorEnabled && (
-                  <div className="px-3 py-2 rounded-xl bg-[#0B1022]/95 border border-[#2DD4BF]/50 flex items-center gap-2.5 shadow-lg">
-                    <span className="text-[11px] font-semibold text-[#2DD4BF] whitespace-nowrap">
+                  <div className="px-2.5 py-1.5 rounded-lg bg-[#0B1022]/92 border border-[#2DD4BF]/50 flex items-center gap-2 shadow-md">
+                    <span className="text-[10px] font-semibold text-[#2DD4BF] whitespace-nowrap">
                       Superimpose
                     </span>
                     <input
@@ -1127,21 +1288,40 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                       max={100}
                       value={Math.round(superimposeFactor * 100)}
                       onChange={(e) => setSuperimposeFactor(Number(e.target.value) / 100)}
-                      className="w-24 accent-[#2DD4BF]"
+                      className="w-20 accent-[#2DD4BF]"
                     />
-                    <span className="font-mono-tabular text-[11px] font-bold text-white w-8 text-right">
+                    <span className="font-mono-tabular text-[10px] font-bold text-white w-7 text-right">
                       {Math.round(superimposeFactor * 100)}%
                     </span>
                   </div>
                 )}
               </div>
+            </div>
+
+            {/* Desktop Bottom-Left Subtle 1-Line VSEPR Caption (never obstructs mobile or top of molecule) */}
+            {hudVisible && !hudDetailsOpen && !stabilityBanner && hasVseprSummary && vseprReport.focalSummary && (
+              <div
+                data-testid="vsepr-hud-strip"
+                className="hidden lg:inline-flex absolute bottom-2.5 left-3 z-20 items-center gap-2 px-2.5 py-1 rounded-lg bg-[#0B1022]/85 border border-amber-400/25 pointer-events-none"
+              >
+                <span className="font-mono-tabular text-[10px] font-bold text-[#FDE68A]">
+                  {vseprReport.focalSummary.element} · {vseprReport.focalSummary.hybridizationLabel}
+                </span>
+                <span className="font-mono-tabular text-[11px] font-semibold text-white">
+                  {vseprReport.focalSummary.molecularShape}
+                </span>
+                <span className="font-mono-tabular text-[10px] text-[#94A3B8]">
+                  {vseprReport.focalSummary.bondPairs} BP + {vseprReport.focalSummary.lonePairs} LP · {vseprReport.focalSummary.idealVsActualAngle}
+                </span>
+              </div>
             )}
           </div>
 
-          {/* Sleek Collapsible Bottom Command Dock (Solid opaque surface, zero viewport clutter) */}
+          {/* Sleek Collapsible Bottom Command Dock (Hidden in Fullscreen Focus mode for maximum 3D space) */}
+          {!zenMode && (
           <div className="shrink-0 bg-[#0A0F1E] border-t border-white/10 z-20">
             {/* Compact Tab Strip */}
-            <div className="px-3 sm:px-4 h-10 flex items-center justify-between gap-2 border-b border-white/8">
+            <div className="px-2.5 sm:px-4 h-9 sm:h-10 flex items-center justify-between gap-2 border-b border-white/8">
               <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
                 {(
                   [
@@ -1187,6 +1367,7 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                     setResetTrigger((n) => n + 1);
                   }}
                   title="Reset 3D camera"
+                  aria-label="Reset 3D camera"
                   className="h-7 px-2 rounded-lg text-[11px] font-semibold text-[#94A3B8] hover:text-white hover:bg-white/6 flex items-center gap-1 whitespace-nowrap cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
@@ -1215,12 +1396,49 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
 
             {/* Expandable Compact Dock Body */}
             {dockExpanded && (
-              <div className="px-3 sm:px-4 py-2.5 bg-[#080C19]">
+              <div className="px-2.5 sm:px-4 py-2 sm:py-2.5 bg-[#080C19]">
                 {dockTab === 'studio' && (
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    {/* Modular Orbital Mode + Stereo Layers */}
-                    <div className="flex flex-wrap items-center gap-1.5 max-w-full">
-                      <span className="text-[10px] font-semibold text-[#64748B] mr-0.5 whitespace-nowrap">
+                    {/* Render Style + Modular Orbital Mode + Stereo Layers */}
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full pb-0.5 sm:pb-0 sm:flex-wrap">
+                      <div className="inline-flex items-center rounded-lg bg-white/5 border border-white/10 p-0.5 shrink-0">
+                        {(
+                          [
+                            ['ball-and-stick', 'Ball & Stick'],
+                            ['bond-line', 'Bond-Line'],
+                            ['space-filling', 'Space-Fill'],
+                          ] as const
+                        ).map(([styleId, label]) => {
+                          const active = renderStyle === styleId;
+                          return (
+                            <button
+                              key={styleId}
+                              type="button"
+                              data-testid={`render-style-${styleId}`}
+                              onClick={() => setRenderStyle(styleId)}
+                              style={
+                                active
+                                  ? {
+                                      backgroundColor: 'var(--accent-primary)',
+                                      color: 'var(--accent-contrast)',
+                                    }
+                                  : undefined
+                              }
+                              className={`h-6 px-2 rounded-md text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                                active
+                                  ? 'shadow-xs'
+                                  : 'text-[#94A3B8] hover:text-white'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <span className="h-4 w-px bg-white/10 mx-0.5 shrink-0" />
+
+                      <span className="text-[10px] font-semibold text-[#64748B] mr-0.5 whitespace-nowrap shrink-0">
                         Orbitals
                       </span>
                       <div className="inline-flex items-center rounded-lg bg-white/5 border border-white/10 p-0.5 shrink-0">
@@ -1252,6 +1470,7 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
 
                       {(
                         [
+                          ['VSEPR', showVsepr, () => setShowVsepr((v) => !v), 'toggle-3d-vsepr'],
                           ['Effects', showEffects, () => setShowEffects((v) => !v), 'toggle-3d-effects'],
                           ['Planes', showHybridPlanes, () => setShowHybridPlanes((v) => !v), 'toggle-3d-planes'],
                           ['Chiral & CIP', showChiral, () => setShowChiral((v) => !v), 'toggle-3d-chiral'],
@@ -1262,18 +1481,11 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                           key={label}
                           type="button"
                           data-testid={testId}
+                          aria-pressed={active}
                           onClick={toggle}
-                          style={
-                            active
-                              ? {
-                                  backgroundColor: 'var(--accent-soft)',
-                                  borderColor: 'var(--accent-primary)',
-                                }
-                              : undefined
-                          }
                           className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
                             active
-                              ? 'text-white'
+                              ? 'bg-[var(--accent-soft)] border-[var(--accent-primary)] text-white'
                               : 'bg-white/4 border-white/10 text-[#94A3B8] hover:text-white'
                           }`}
                         >
@@ -1767,7 +1979,7 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                           {condensedReport.condensedFormula}
                         </span>
                         <span className="font-mono-tabular text-[11px] text-[#94A3B8] whitespace-nowrap">
-                          {localStereo.formula} · {condensedReport.sigmaBonds} σ · {condensedReport.piBonds} π · DBE {localStereo.dbe}
+                          {localStereo.formula} · {condensedReport.sigmaBonds} σ · {condensedReport.piBonds} π{localStereo.dbe >= 0 ? ` · DBE ${localStereo.dbe}` : ''}
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -1806,10 +2018,11 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
               </div>
             )}
           </div>
+          )}
         </div>
 
-        {/* Sleek Slide-Over Right Inspector Drawer (Docked on xl+, clean slide-over on tablet/mobile) */}
-        {inspectorOpen && (
+        {/* Sleek Slide-Over Right Inspector Drawer (Docked on xl+, clean slide-over on tablet/mobile; hidden in Zen mode) */}
+        {inspectorOpen && !zenMode && (
           <aside className="absolute inset-y-0 right-0 z-30 w-full max-w-[360px] xl:static xl:w-[360px] shrink-0 bg-[var(--bg-surface)] text-[var(--text-primary)] border-l border-[var(--border-hairline)] flex flex-col overflow-hidden shadow-2xl xl:shadow-none">
             {/* Inspector Header */}
             <div className="shrink-0 px-4 py-3 border-b border-[var(--border-hairline)] flex items-center justify-between gap-2">

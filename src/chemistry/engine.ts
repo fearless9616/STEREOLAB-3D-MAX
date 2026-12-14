@@ -452,11 +452,44 @@ export function analyzeLocalStereochemistry(
 ): { summary: LocalStereoSummary; annotatedAtoms: Atom3D[] } {
   const atoms = recomputeHybridizations(rawAtoms, bonds);
   const { formula, molecularWeight, counts } = computeFormulaAndMW(atoms);
-  const dbe = computeDBE(counts);
+  const hasCarbonBackbone = (counts.C || 0) + (counts.Si || 0) > 0;
+  const dbe = hasCarbonBackbone ? computeDBE(counts) : 0;
   const { atomById, neighbors } = getAdjacency(atoms, bonds);
 
   const hybridizationCounts = { SP3: 0, SP2: 0, SP: 0 };
   const valenceWarnings: string[] = [];
+
+  const EXPANDED_OCTET_MAX: Record<string, number> = {
+    N: 4,
+    B: 4,
+    Al: 4,
+    P: 6,
+    As: 6,
+    Sb: 6,
+    S: 6,
+    Se: 6,
+    Te: 6,
+    Cl: 7,
+    Br: 7,
+    I: 7,
+    Kr: 4,
+    Xe: 8,
+    Pt: 6,
+    Fe: 6,
+    Co: 6,
+    Ni: 6,
+    Cu: 6,
+    Cr: 6,
+    Mn: 7,
+    Zn: 6,
+    Pd: 6,
+    Rh: 6,
+    Ru: 8,
+    Ir: 6,
+    Os: 8,
+    Ti: 6,
+    V: 6,
+  };
 
   for (const atom of atoms) {
     if (atom.hybridization === 'SP3') hybridizationCounts.SP3 += 1;
@@ -465,8 +498,21 @@ export function analyzeLocalStereochemistry(
 
     const adj = neighbors.get(atom.id) || [];
     const totalOrder = adj.reduce((acc, e) => acc + e.order, 0);
-    const maxVal = getStandardValence(atom.element);
-    if (totalOrder > maxVal && atom.element !== 'S' && atom.element !== 'P' && atom.element !== 'N') {
+
+    // 3c-2e bridging hydrogen in boranes / alanes (e.g. Diborane B2H6)
+    const isBridgingHydride =
+      (atom.element === 'H' || atom.element === 'D' || atom.element === 'T') &&
+      adj.length === 2 &&
+      adj.every((e) => {
+        const nb = atomById.get(e.id);
+        return e.order === 1 && (nb?.element === 'B' || nb?.element === 'Al');
+      });
+
+    const maxVal = isBridgingHydride
+      ? 2
+      : (EXPANDED_OCTET_MAX[atom.element] ?? getStandardValence(atom.element));
+
+    if (totalOrder > maxVal) {
       valenceWarnings.push(
         `${atom.element}#${atom.id} exceeds standard valence (${totalOrder}/${maxVal})`,
       );

@@ -18,6 +18,7 @@ import {
   type MolecularLodTier,
 } from '../chemistry/renderPipeline3D';
 import { analyzeMolecularEffects3D } from '../chemistry/molecularEffects3D';
+import { analyzeMoleculeVsepr3D } from '../chemistry/vsepr3D';
 import { triggerSensoryFeedback } from '../services/sensoryFeedback';
 
 export interface SelectedBondInfo {
@@ -70,6 +71,7 @@ export interface MolecularViewport3DProps {
   showSymmetry?: boolean;
   showHydrogens?: boolean;
   showEffects?: boolean;
+  showVsepr?: boolean;
   rulerAtomIds?: number[];
   mirrorOverlay?: {
     enabled: boolean;
@@ -90,6 +92,7 @@ export interface MolecularViewport3DProps {
 // Reusable module-scope scratch vectors to avoid GC inside render loop
 const _vA = new THREE.Vector3();
 const _vB = new THREE.Vector3();
+const _vC = new THREE.Vector3();
 const _vMid = new THREE.Vector3();
 const _vDir = new THREE.Vector3();
 const _vUp = new THREE.Vector3(0, 1, 0);
@@ -273,7 +276,19 @@ function computeCameraPositionForPlane(
 interface ProjectedLabel {
   id: string;
   text: string;
-  kind: 'R' | 'S' | 'CIP' | 'HETERO' | 'HBOND' | 'COORD' | 'BANANA' | 'CLASH' | 'LOCK';
+  kind:
+    | 'R'
+    | 'S'
+    | 'CIP'
+    | 'HETERO'
+    | 'HBOND'
+    | 'COORD'
+    | 'BANANA'
+    | 'CLASH'
+    | 'LOCK'
+    | 'VSEPR_LP'
+    | 'VSEPR_LPLP'
+    | 'VSEPR_LPBP';
   element?: string;
   x: number;
   y: number;
@@ -295,6 +310,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
   showSymmetry = false,
   showHydrogens = true,
   showEffects = true,
+  showVsepr = false,
   rulerAtomIds = [],
   mirrorOverlay,
   ghostOverlay = null,
@@ -314,6 +330,17 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
 
   const [webglError, setWebglError] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
+
+  const vseprSummaryCounts = React.useMemo(() => {
+    if (!showVsepr || mirrorOverlay?.enabled || ghostOverlay || renderStyle === 'space-filling') {
+      return { active: false, lonePairCount: 0 };
+    }
+    const rep = analyzeMoleculeVsepr3D(molecule, selectedAtomId);
+    return {
+      active: rep.lonePairs.length > 0 || rep.bondClouds.length > 0,
+      lonePairCount: rep.lonePairs.length,
+    };
+  }, [showVsepr, mirrorOverlay?.enabled, ghostOverlay, renderStyle, molecule, selectedAtomId]);
 
   const callbacksRef = useRef({
     onSelectAtom,
@@ -341,6 +368,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     showSymmetry,
     showHydrogens,
     showEffects,
+    showVsepr,
     rulerAtomIds,
     mirrorOverlay,
     ghostOverlay,
@@ -361,6 +389,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     showSymmetry,
     showHydrogens,
     showEffects,
+    showVsepr,
     rulerAtomIds,
     mirrorOverlay,
     ghostOverlay,
@@ -696,6 +725,8 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     collarGeo.rotateX(Math.PI / 2);
     const pBalloonGeo = createBalloonOrbitalGeometry(1.36, 0.44, isSoftwareGl ? 22 : 32);
     const hybridBalloonGeo = createBalloonOrbitalGeometry(0.98, 0.27, isSoftwareGl ? 20 : 28);
+    const lpBalloonGeo = createBalloonOrbitalGeometry(1.38, 0.54, isSoftwareGl ? 20 : 28);
+    const bondCloudGeo = new THREE.SphereGeometry(1, isSoftwareGl ? 12 : 18, isSoftwareGl ? 10 : 14);
     const haloRingGeo = new THREE.TorusGeometry(0.68, 0.042, 10, 30);
     const chiralRingGeo = new THREE.TorusGeometry(0.58, 0.032, 9, 28);
 
@@ -713,14 +744,249 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
       collarGeo,
       pBalloonGeo,
       hybridBalloonGeo,
+      lpBalloonGeo,
+      bondCloudGeo,
       haloRingGeo,
       chiralRingGeo,
     ]);
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     let currentLodTier: MolecularLodTier = isSoftwareGl ? 'medium' : 'high';
     const lodTrackedSpheres: THREE.Mesh[] = [];
     const lodTrackedCyls: THREE.Mesh[] = [];
     const lodTrackedCones: THREE.Mesh[] = [];
+
+    interface LpAnimRecord {
+      ox: number;
+      oy: number;
+      oz: number;
+      dx: number;
+      dy: number;
+      dz: number;
+      p1x: number;
+      p1y: number;
+      p1z: number;
+      p2x: number;
+      p2y: number;
+      p2z: number;
+      phase: number;
+      widthScale: number;
+      lengthScale: number;
+    }
+
+    interface BondCloudAnimRecord {
+      mx: number;
+      my: number;
+      mz: number;
+      dx: number;
+      dy: number;
+      dz: number;
+      length: number;
+      radius: number;
+      phase: number;
+    }
+
+    interface RepArcAnimRecord {
+      ox: number;
+      oy: number;
+      oz: number;
+      mx: number;
+      my: number;
+      mz: number;
+      tx: number;
+      ty: number;
+      tz: number;
+      segLen: number;
+      radius: number;
+      arcRadius: number;
+      phase: number;
+      waveIdx: number;
+    }
+
+    interface RepVectorAnimRecord {
+      ox: number;
+      oy: number;
+      oz: number;
+      bx: number;
+      by: number;
+      bz: number;
+      ux: number;
+      uy: number;
+      uz: number;
+      scaleA: number;
+      scaleB: number;
+      phase: number;
+    }
+
+    const vseprAnim = {
+      hasAnimatedItems: false,
+      lpOuterInst: null as THREE.InstancedMesh | null,
+      lpInnerInst: null as THREE.InstancedMesh | null,
+      lpDotsInst: null as THREE.InstancedMesh | null,
+      bondCloudInst: null as THREE.InstancedMesh | null,
+      repArcInst: null as THREE.InstancedMesh | null,
+      repShaftInst: null as THREE.InstancedMesh | null,
+      repArrowInst: null as THREE.InstancedMesh | null,
+      lpRecords: [] as LpAnimRecord[],
+      bondCloudRecords: [] as BondCloudAnimRecord[],
+      repArcRecords: [] as RepArcAnimRecord[],
+      repShaftRecords: [] as RepVectorAnimRecord[],
+      repArrowRecords: [] as RepVectorAnimRecord[],
+    };
+
+    const resetVseprAnim = () => {
+      vseprAnim.hasAnimatedItems = false;
+      vseprAnim.lpOuterInst = null;
+      vseprAnim.lpInnerInst = null;
+      vseprAnim.lpDotsInst = null;
+      vseprAnim.bondCloudInst = null;
+      vseprAnim.repArcInst = null;
+      vseprAnim.repShaftInst = null;
+      vseprAnim.repArrowInst = null;
+      vseprAnim.lpRecords.length = 0;
+      vseprAnim.bondCloudRecords.length = 0;
+      vseprAnim.repArcRecords.length = 0;
+      vseprAnim.repShaftRecords.length = 0;
+      vseprAnim.repArrowRecords.length = 0;
+    };
+
+    const updateVseprAnimation = (tSec: number) => {
+      if (!vseprAnim.hasAnimatedItems) return;
+
+      if (vseprAnim.lpOuterInst && vseprAnim.lpInnerInst && vseprAnim.lpDotsInst) {
+        const recs = vseprAnim.lpRecords;
+        for (let i = 0; i < recs.length; i++) {
+          const r = recs[i];
+          const s = Math.sin(tSec * 2.5 + r.phase);
+          const sway = Math.sin(tSec * 1.65 + r.phase * 1.3) * 0.042;
+          _vDir.set(r.dx + r.p1x * sway, r.dy + r.p1y * sway, r.dz + r.p1z * sway).normalize();
+          _quat.setFromUnitVectors(_vUp, _vDir);
+          _vA.set(r.ox + _vDir.x * 0.06, r.oy + _vDir.y * 0.06, r.oz + _vDir.z * 0.06);
+
+          const wS = r.widthScale * (1 + 0.09 * s);
+          const lS = r.lengthScale * (1 + 0.065 * s);
+          _scaleVec.set(wS, lS, wS);
+          _mat4.compose(_vA, _quat, _scaleVec);
+          vseprAnim.lpOuterInst.setMatrixAt(i, _mat4);
+
+          _scaleVec.set(wS * 0.56, lS * 0.58, wS * 0.56);
+          _mat4.compose(_vA, _quat, _scaleVec);
+          vseprAnim.lpInnerInst.setMatrixAt(i, _mat4);
+
+          const orbAng = tSec * 2.2 + r.phase;
+          const cA = Math.cos(orbAng);
+          const sA = Math.sin(orbAng);
+          const distAlong = 0.88 * lS;
+          const sep = 0.145 * wS;
+          _vOrtho1.set(
+            r.p1x * cA + r.p2x * sA,
+            r.p1y * cA + r.p2y * sA,
+            r.p1z * cA + r.p2z * sA,
+          );
+
+          _scaleVec.setScalar(0.068 + 0.009 * s);
+          _vB.set(
+            r.ox + _vDir.x * distAlong + _vOrtho1.x * sep,
+            r.oy + _vDir.y * distAlong + _vOrtho1.y * sep,
+            r.oz + _vDir.z * distAlong + _vOrtho1.z * sep,
+          );
+          _mat4.compose(_vB, _quatIdentity, _scaleVec);
+          vseprAnim.lpDotsInst.setMatrixAt(i * 2, _mat4);
+
+          _vC.set(
+            r.ox + _vDir.x * distAlong - _vOrtho1.x * sep,
+            r.oy + _vDir.y * distAlong - _vOrtho1.y * sep,
+            r.oz + _vDir.z * distAlong - _vOrtho1.z * sep,
+          );
+          _mat4.compose(_vC, _quatIdentity, _scaleVec);
+          vseprAnim.lpDotsInst.setMatrixAt(i * 2 + 1, _mat4);
+        }
+        vseprAnim.lpOuterInst.instanceMatrix.needsUpdate = true;
+        vseprAnim.lpInnerInst.instanceMatrix.needsUpdate = true;
+        vseprAnim.lpDotsInst.instanceMatrix.needsUpdate = true;
+      }
+
+      if (vseprAnim.bondCloudInst) {
+        const recs = vseprAnim.bondCloudRecords;
+        for (let i = 0; i < recs.length; i++) {
+          const r = recs[i];
+          const s = Math.sin(tSec * 2.5 + r.phase + Math.PI);
+          _vA.set(r.mx, r.my, r.mz);
+          _vDir.set(r.dx, r.dy, r.dz);
+          _quat.setFromUnitVectors(_vUp, _vDir);
+          _scaleVec.set(
+            r.radius * (1 + 0.085 * s),
+            r.length * 0.34 * (1 + 0.04 * s),
+            r.radius * (1 + 0.085 * s),
+          );
+          _mat4.compose(_vA, _quat, _scaleVec);
+          vseprAnim.bondCloudInst.setMatrixAt(i, _mat4);
+        }
+        vseprAnim.bondCloudInst.instanceMatrix.needsUpdate = true;
+      }
+
+      if (vseprAnim.repArcInst) {
+        const recs = vseprAnim.repArcRecords;
+        for (let i = 0; i < recs.length; i++) {
+          const r = recs[i];
+          const wave = 0.5 + 0.5 * Math.sin(tSec * 4.4 + r.phase - r.waveIdx * 0.72);
+          const radOffset = r.arcRadius + 0.055 * wave;
+          _vA.set(r.ox + r.mx * radOffset, r.oy + r.my * radOffset, r.oz + r.mz * radOffset);
+          _vDir.set(r.tx, r.ty, r.tz);
+          _quat.setFromUnitVectors(_vUp, _vDir);
+          const thk = r.radius * (0.9 + 0.36 * wave);
+          _scaleVec.set(thk, r.segLen, thk);
+          _mat4.compose(_vA, _quat, _scaleVec);
+          vseprAnim.repArcInst.setMatrixAt(i, _mat4);
+        }
+        vseprAnim.repArcInst.instanceMatrix.needsUpdate = true;
+      }
+
+      if (vseprAnim.repShaftInst) {
+        const recs = vseprAnim.repShaftRecords;
+        for (let i = 0; i < recs.length; i++) {
+          const r = recs[i];
+          const surge = 0.5 + 0.5 * Math.sin(tSec * 4.2 + r.phase);
+          const slide = 0.045 * surge;
+          _vA.set(
+            r.ox + r.bx + r.ux * slide,
+            r.oy + r.by + r.uy * slide,
+            r.oz + r.bz + r.uz * slide,
+          );
+          _vDir.set(r.ux, r.uy, r.uz);
+          _quat.setFromUnitVectors(_vUp, _vDir);
+          _scaleVec.set(r.scaleA, r.scaleB * (0.92 + 0.18 * surge), r.scaleA);
+          _mat4.compose(_vA, _quat, _scaleVec);
+          vseprAnim.repShaftInst.setMatrixAt(i, _mat4);
+        }
+        vseprAnim.repShaftInst.instanceMatrix.needsUpdate = true;
+      }
+
+      if (vseprAnim.repArrowInst) {
+        const recs = vseprAnim.repArrowRecords;
+        for (let i = 0; i < recs.length; i++) {
+          const r = recs[i];
+          const surge = 0.5 + 0.5 * Math.sin(tSec * 4.2 + r.phase);
+          const slide = 0.08 * surge;
+          _vA.set(
+            r.ox + r.bx + r.ux * slide,
+            r.oy + r.by + r.uy * slide,
+            r.oz + r.bz + r.uz * slide,
+          );
+          _vDir.set(r.ux, r.uy, r.uz);
+          _quat.setFromUnitVectors(_vUp, _vDir);
+          const tip = r.scaleA * (0.94 + 0.16 * surge);
+          _scaleVec.set(tip, r.scaleB * (0.94 + 0.16 * surge), tip);
+          _mat4.compose(_vA, _quat, _scaleVec);
+          vseprAnim.repArrowInst.setMatrixAt(i, _mat4);
+        }
+        vseprAnim.repArrowInst.instanceMatrix.needsUpdate = true;
+      }
+    };
 
     const syncDynamicLod = (isInteracting: boolean) => {
       const dist = camera.position.distanceTo(controls.target);
@@ -768,10 +1034,10 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     let isUpdatingControls = false;
     let disposed = false;
 
-    const afterDraw = (cb: () => void) => {
+    const afterDraw = (cb: () => void, idlePauseMs = 32) => {
       const gl = renderer.getContext() as WebGL2RenderingContext;
       if (typeof gl.fenceSync !== 'function') {
-        syncTimerId = window.setTimeout(cb, 45);
+        syncTimerId = window.setTimeout(cb, Math.max(45, idlePauseMs));
         return;
       }
       const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -787,7 +1053,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
           syncTimerId = window.setTimeout(poll, 8);
         } else {
           if (sync) gl.deleteSync(sync);
-          syncTimerId = window.setTimeout(cb, 32);
+          syncTimerId = window.setTimeout(cb, idlePauseMs);
         }
       };
       syncTimerId = window.setTimeout(poll, 8);
@@ -995,6 +1261,76 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
         }
       }
 
+      // VSEPR Lone-Pair & Repulsion Vector Projected Badges (capped cleanly for legibility)
+      if (
+        propsRef.current.showVsepr &&
+        style !== 'space-filling' &&
+        !mOv?.enabled &&
+        !gOv
+      ) {
+        const vseprRep = analyzeMoleculeVsepr3D(mol, propsRef.current.selectedAtomId);
+        const focalId = vseprRep.focalSummary?.atomId ?? null;
+        const focalLps = vseprRep.lonePairs
+          .filter((lp) => focalId === null || lp.atomId === focalId)
+          .slice(0, 2);
+        for (const lp of focalLps) {
+          projectAtomPos(
+            lp.origin[0] + lp.direction[0] * 1.48,
+            lp.origin[1] + lp.direction[1] * 1.48,
+            lp.origin[2] + lp.direction[2] * 1.48,
+          );
+          if (_proj.z < 1) {
+            labels.push({
+              id: `vsepr-${lp.id}`,
+              text: 'LP (2e⁻)',
+              kind: 'VSEPR_LP',
+              x: ((_proj.x + 1) / 2) * w,
+              y: ((-_proj.y + 1) / 2) * h,
+            });
+          }
+        }
+
+        const firstLpLp = vseprRep.repulsionVectors.find(
+          (rv) => rv.kind === 'LP-LP' && (focalId === null || rv.atomId === focalId),
+        );
+        if (firstLpLp) {
+          projectAtomPos(
+            firstLpLp.origin[0] + firstLpLp.arcMidDirection[0] * 1.18,
+            firstLpLp.origin[1] + firstLpLp.arcMidDirection[1] * 1.18,
+            firstLpLp.origin[2] + firstLpLp.arcMidDirection[2] * 1.18,
+          );
+          if (_proj.z < 1) {
+            labels.push({
+              id: `vsepr-${firstLpLp.id}`,
+              text: 'LP–LP',
+              kind: 'VSEPR_LPLP',
+              x: ((_proj.x + 1) / 2) * w,
+              y: ((-_proj.y + 1) / 2) * h,
+            });
+          }
+        }
+
+        const firstLpBp = vseprRep.repulsionVectors.find(
+          (rv) => rv.kind === 'LP-BP' && (focalId === null || rv.atomId === focalId),
+        );
+        if (firstLpBp) {
+          projectAtomPos(
+            firstLpBp.origin[0] + firstLpBp.arcMidDirection[0] * 1.05,
+            firstLpBp.origin[1] + firstLpBp.arcMidDirection[1] * 1.05,
+            firstLpBp.origin[2] + firstLpBp.arcMidDirection[2] * 1.05,
+          );
+          if (_proj.z < 1) {
+            labels.push({
+              id: `vsepr-${firstLpBp.id}`,
+              text: 'LP–BP',
+              kind: 'VSEPR_LPBP',
+              x: ((_proj.x + 1) / 2) * w,
+              y: ((-_proj.y + 1) / 2) * h,
+            });
+          }
+        }
+      }
+
       // Pool and reuse DOM nodes with GPU-composited translate3d transforms (zero innerHTML churn / layout reflow)
       while (overlay.children.length > labels.length) {
         overlay.removeChild(overlay.lastElementChild!);
@@ -1054,6 +1390,15 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
             } else if (lbl.kind === 'LOCK') {
               el.className =
                 'px-1.5 py-0.5 rounded-md bg-[#1C1404]/95 border border-[#F59E0B] text-[#FDE68A] font-mono text-[10px] font-bold leading-none whitespace-nowrap';
+            } else if (lbl.kind === 'VSEPR_LP') {
+              el.className =
+                'px-1.5 py-0.5 rounded-md bg-[#3A2104]/94 border border-[#F59E0B] text-[#FDE68A] font-mono text-[10px] font-bold leading-none whitespace-nowrap';
+            } else if (lbl.kind === 'VSEPR_LPLP') {
+              el.className =
+                'px-1.5 py-0.5 rounded-md bg-[#4C0519]/94 border border-[#FB7185] text-[#FECDD3] font-mono text-[10px] font-bold leading-none whitespace-nowrap';
+            } else if (lbl.kind === 'VSEPR_LPBP') {
+              el.className =
+                'px-1.5 py-0.5 rounded-md bg-[#082F49]/94 border border-[#22D3EE] text-[#A5F3FC] font-mono text-[10px] font-bold leading-none whitespace-nowrap';
             } else {
               el.className =
                 'w-4.5 h-4.5 rounded-full bg-[#0F172A]/95 border border-[#38BDF8] text-[#F8FAFC] font-mono text-[9.5px] font-bold flex items-center justify-center leading-none';
@@ -1120,6 +1465,17 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
           }
         }
 
+        const vseprContinuous =
+          Boolean(propsRef.current.showVsepr) &&
+          vseprAnim.hasAnimatedItems &&
+          !prefersReducedMotion &&
+          !propsRef.current.mirrorOverlay?.enabled &&
+          !propsRef.current.ghostOverlay;
+        if (vseprContinuous) {
+          updateVseprAnimation(now * 0.001);
+          needsMoreFrames = true;
+        }
+
         syncDynamicLod(userDragging || controlsChanged);
         renderer.render(scene, camera);
         updateProjectedLabels();
@@ -1131,7 +1487,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
           }
         };
         if (isSoftwareGl) {
-          afterDraw(done);
+          afterDraw(done, vseprContinuous ? 85 : 32);
         } else {
           done();
         }
@@ -1182,6 +1538,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
         showSymmetry: boolean;
         showHydrogens: boolean;
         showEffects: boolean;
+        showVsepr?: boolean;
         rulerIds: number[];
       },
     ) => {
@@ -2049,6 +2406,395 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
         }
       }
 
+      // 3b. Animated VSEPR Electron-Density Lobes, Bonding Clouds & Lone-Pair Repulsion Vectors
+      if (opts.showVsepr && !opts.isMirrorClone && !isSpaceFilling) {
+        const vseprRep = analyzeMoleculeVsepr3D(mol, opts.selectedId);
+
+        if (vseprRep.lonePairs.length > 0) {
+          const lpOuterMat = new THREE.MeshPhysicalMaterial({
+            color: 0xf59e0b,
+            emissive: 0xd97706,
+            emissiveIntensity: 0.34,
+            roughness: 0.14,
+            metalness: 0.04,
+            clearcoat: 1.0,
+            clearcoatRoughness: 0.06,
+            sheen: 0.95,
+            sheenRoughness: 0.2,
+            sheenColor: new THREE.Color(0xfef3c7),
+            transparent: true,
+            opacity: 0.34,
+            depthWrite: false,
+            side: THREE.FrontSide,
+          });
+          const lpInnerMat = new THREE.MeshPhysicalMaterial({
+            color: 0xfde68a,
+            emissive: 0xf59e0b,
+            emissiveIntensity: 0.55,
+            roughness: 0.12,
+            metalness: 0.02,
+            transparent: true,
+            opacity: 0.28,
+            depthWrite: false,
+            side: THREE.FrontSide,
+          });
+          const lpDotsMat = new THREE.MeshPhysicalMaterial({
+            color: 0xfef08a,
+            emissive: 0xfbbf24,
+            emissiveIntensity: 0.92,
+            roughness: 0.15,
+            metalness: 0.1,
+            clearcoat: 0.9,
+          });
+
+          const lpCount = vseprRep.lonePairs.length;
+          const lpOuterInst = new THREE.InstancedMesh(lpBalloonGeo, lpOuterMat, lpCount);
+          const lpInnerInst = new THREE.InstancedMesh(lpBalloonGeo, lpInnerMat, lpCount);
+          const lpDotsInst = new THREE.InstancedMesh(
+            lodSphereGeos[currentLodTier],
+            lpDotsMat,
+            lpCount * 2,
+          );
+          lpOuterInst.renderOrder = 6;
+          lpInnerInst.renderOrder = 5;
+          lpDotsInst.renderOrder = 7;
+          lpOuterInst.frustumCulled = false;
+          lpInnerInst.frustumCulled = false;
+          lpDotsInst.frustumCulled = false;
+          lodTrackedSpheres.push(lpDotsInst);
+
+          for (let i = 0; i < lpCount; i++) {
+            const lp = vseprRep.lonePairs[i];
+            const dir = new THREE.Vector3(lp.direction[0], lp.direction[1], lp.direction[2]).normalize();
+            const ref = Math.abs(dir.y) < 0.82 ? _vUp : new THREE.Vector3(1, 0, 0);
+            const p1 = new THREE.Vector3().crossVectors(dir, ref).normalize();
+            const p2 = new THREE.Vector3().crossVectors(dir, p1).normalize();
+            const isTbp = lp.isEquatorialTbp;
+            vseprAnim.lpRecords.push({
+              ox: lp.origin[0],
+              oy: lp.origin[1],
+              oz: lp.origin[2],
+              dx: dir.x,
+              dy: dir.y,
+              dz: dir.z,
+              p1x: p1.x,
+              p1y: p1.y,
+              p1z: p1.z,
+              p2x: p2.x,
+              p2y: p2.y,
+              p2z: p2.z,
+              phase: lp.phaseOffset,
+              widthScale: isTbp ? 1.14 : 1.0,
+              lengthScale: isTbp ? 1.12 : 1.0,
+            });
+            lpOuterInst.setColorAt(
+              i,
+              _colorScratch.set(isTbp ? '#FB923C' : '#F59E0B'),
+            );
+          }
+          if (lpOuterInst.instanceColor) lpOuterInst.instanceColor.needsUpdate = true;
+
+          subGroup.add(lpInnerInst, lpOuterInst, lpDotsInst);
+          vseprAnim.lpOuterInst = lpOuterInst;
+          vseprAnim.lpInnerInst = lpInnerInst;
+          vseprAnim.lpDotsInst = lpDotsInst;
+          vseprAnim.hasAnimatedItems = true;
+        }
+
+        if (vseprRep.bondClouds.length > 0 && !isBondLine) {
+          const bCloudMat = new THREE.MeshPhysicalMaterial({
+            color: 0x38bdf8,
+            emissive: 0x0284c7,
+            emissiveIntensity: 0.24,
+            roughness: 0.16,
+            metalness: 0.02,
+            clearcoat: 0.85,
+            transparent: true,
+            opacity: 0.17,
+            depthWrite: false,
+            side: THREE.FrontSide,
+          });
+          const bCloudInst = new THREE.InstancedMesh(
+            bondCloudGeo,
+            bCloudMat,
+            vseprRep.bondClouds.length,
+          );
+          bCloudInst.renderOrder = 3;
+          bCloudInst.frustumCulled = false;
+
+          for (const bc of vseprRep.bondClouds) {
+            vseprAnim.bondCloudRecords.push({
+              mx: bc.midpoint[0],
+              my: bc.midpoint[1],
+              mz: bc.midpoint[2],
+              dx: bc.direction[0],
+              dy: bc.direction[1],
+              dz: bc.direction[2],
+              length: bc.length,
+              radius: bc.order >= 2 ? 0.34 : 0.28,
+              phase: bc.phaseOffset,
+            });
+          }
+
+          subGroup.add(bCloudInst);
+          vseprAnim.bondCloudInst = bCloudInst;
+          vseprAnim.hasAnimatedItems = true;
+        }
+
+        if (vseprRep.repulsionVectors.length > 0) {
+          const arcColorEntries: string[] = [];
+          const shaftColorEntries: string[] = [];
+          const arrowColorEntries: string[] = [];
+
+          for (const rv of vseprRep.repulsionVectors) {
+            const arcSteps = 5;
+            const arcRadius = rv.kind === 'LP-LP' ? 1.06 : 0.9;
+            const uFrom = new THREE.Vector3(
+              rv.fromDirection[0],
+              rv.fromDirection[1],
+              rv.fromDirection[2],
+            ).normalize();
+            const uTo = new THREE.Vector3(
+              rv.toDirection[0],
+              rv.toDirection[1],
+              rv.toDirection[2],
+            ).normalize();
+            const colorHex = rv.kind === 'LP-LP' ? '#FB7185' : '#22D3EE';
+
+            // Curved repulsion arc between LP-LP or LP-BP
+            for (let s = 0; s < arcSteps; s++) {
+              const t0 = 0.14 + (0.72 * s) / arcSteps;
+              const t1 = 0.14 + (0.72 * (s + 0.66)) / arcSteps;
+              const p0 = new THREE.Vector3().lerpVectors(uFrom, uTo, t0);
+              const p1 = new THREE.Vector3().lerpVectors(uFrom, uTo, t1);
+              if (p0.lengthSq() < 1e-4 || p1.lengthSq() < 1e-4) continue;
+              p0.normalize();
+              p1.normalize();
+              const midUnit = new THREE.Vector3().addVectors(p0, p1).normalize();
+              const tang = new THREE.Vector3().subVectors(p1, p0);
+              const segLen = Math.max(0.05, tang.length() * arcRadius);
+              tang.normalize();
+
+              vseprAnim.repArcRecords.push({
+                ox: rv.origin[0],
+                oy: rv.origin[1],
+                oz: rv.origin[2],
+                mx: midUnit.x,
+                my: midUnit.y,
+                mz: midUnit.z,
+                tx: tang.x,
+                ty: tang.y,
+                tz: tang.z,
+                segLen,
+                radius: rv.kind === 'LP-LP' ? 0.036 : 0.028,
+                arcRadius,
+                phase: rv.phaseOffset,
+                waveIdx: s,
+              });
+              arcColorEntries.push(colorHex);
+            }
+
+            if (rv.kind === 'LP-LP') {
+              // Dual outward repulsion arrowheads pushing LP1 and LP2 apart
+              const pushA = new THREE.Vector3(
+                rv.pushDirection[0],
+                rv.pushDirection[1],
+                rv.pushDirection[2],
+              ).normalize();
+              const pushB = pushA.clone().negate();
+
+              const baseA = uFrom.clone().multiplyScalar(1.06);
+              const baseB = uTo.clone().multiplyScalar(1.06);
+
+              vseprAnim.repShaftRecords.push(
+                {
+                  ox: rv.origin[0],
+                  oy: rv.origin[1],
+                  oz: rv.origin[2],
+                  bx: baseA.x + pushA.x * 0.14,
+                  by: baseA.y + pushA.y * 0.14,
+                  bz: baseA.z + pushA.z * 0.14,
+                  ux: pushA.x,
+                  uy: pushA.y,
+                  uz: pushA.z,
+                  scaleA: 0.034,
+                  scaleB: 0.28,
+                  phase: rv.phaseOffset,
+                },
+                {
+                  ox: rv.origin[0],
+                  oy: rv.origin[1],
+                  oz: rv.origin[2],
+                  bx: baseB.x + pushB.x * 0.14,
+                  by: baseB.y + pushB.y * 0.14,
+                  bz: baseB.z + pushB.z * 0.14,
+                  ux: pushB.x,
+                  uy: pushB.y,
+                  uz: pushB.z,
+                  scaleA: 0.034,
+                  scaleB: 0.28,
+                  phase: rv.phaseOffset,
+                },
+              );
+              shaftColorEntries.push('#FB7185', '#FB7185');
+
+              vseprAnim.repArrowRecords.push(
+                {
+                  ox: rv.origin[0],
+                  oy: rv.origin[1],
+                  oz: rv.origin[2],
+                  bx: baseA.x + pushA.x * 0.34,
+                  by: baseA.y + pushA.y * 0.34,
+                  bz: baseA.z + pushA.z * 0.34,
+                  ux: pushA.x,
+                  uy: pushA.y,
+                  uz: pushA.z,
+                  scaleA: 0.092,
+                  scaleB: 0.2,
+                  phase: rv.phaseOffset,
+                },
+                {
+                  ox: rv.origin[0],
+                  oy: rv.origin[1],
+                  oz: rv.origin[2],
+                  bx: baseB.x + pushB.x * 0.34,
+                  by: baseB.y + pushB.y * 0.34,
+                  bz: baseB.z + pushB.z * 0.34,
+                  ux: pushB.x,
+                  uy: pushB.y,
+                  uz: pushB.z,
+                  scaleA: 0.092,
+                  scaleB: 0.2,
+                  phase: rv.phaseOffset,
+                },
+              );
+              arrowColorEntries.push('#FB7185', '#FB7185');
+            } else {
+              // LP-BP directional push pushing bonding pair away from lone pair
+              const push = new THREE.Vector3(
+                rv.pushDirection[0],
+                rv.pushDirection[1],
+                rv.pushDirection[2],
+              ).normalize();
+              const baseAnchor = uTo.clone().multiplyScalar(0.68);
+
+              vseprAnim.repShaftRecords.push({
+                ox: rv.origin[0],
+                oy: rv.origin[1],
+                oz: rv.origin[2],
+                bx: baseAnchor.x + push.x * 0.1,
+                by: baseAnchor.y + push.y * 0.1,
+                bz: baseAnchor.z + push.z * 0.1,
+                ux: push.x,
+                uy: push.y,
+                uz: push.z,
+                scaleA: 0.025,
+                scaleB: 0.19,
+                phase: rv.phaseOffset,
+              });
+              shaftColorEntries.push('#22D3EE');
+
+              vseprAnim.repArrowRecords.push({
+                ox: rv.origin[0],
+                oy: rv.origin[1],
+                oz: rv.origin[2],
+                bx: baseAnchor.x + push.x * 0.24,
+                by: baseAnchor.y + push.y * 0.24,
+                bz: baseAnchor.z + push.z * 0.24,
+                ux: push.x,
+                uy: push.y,
+                uz: push.z,
+                scaleA: 0.072,
+                scaleB: 0.15,
+                phase: rv.phaseOffset,
+              });
+              arrowColorEntries.push('#22D3EE');
+            }
+          }
+
+          if (vseprAnim.repArcRecords.length > 0) {
+            const repArcMat = new THREE.MeshStandardMaterial({
+              color: 0xffffff,
+              emissive: 0x1e293b,
+              emissiveIntensity: 0.55,
+              roughness: 0.22,
+              metalness: 0.15,
+              transparent: true,
+              opacity: 0.88,
+            });
+            const repArcInst = new THREE.InstancedMesh(
+              lodCylGeos[currentLodTier],
+              repArcMat,
+              vseprAnim.repArcRecords.length,
+            );
+            for (let i = 0; i < arcColorEntries.length; i++) {
+              repArcInst.setColorAt(i, _colorScratch.set(arcColorEntries[i]));
+            }
+            if (repArcInst.instanceColor) repArcInst.instanceColor.needsUpdate = true;
+            repArcInst.renderOrder = 8;
+            repArcInst.frustumCulled = false;
+            lodTrackedCyls.push(repArcInst);
+            subGroup.add(repArcInst);
+            vseprAnim.repArcInst = repArcInst;
+          }
+
+          if (vseprAnim.repShaftRecords.length > 0) {
+            const repShaftMat = new THREE.MeshStandardMaterial({
+              color: 0xffffff,
+              emissive: 0x0f172a,
+              emissiveIntensity: 0.45,
+              roughness: 0.22,
+              metalness: 0.18,
+            });
+            const repShaftInst = new THREE.InstancedMesh(
+              lodCylGeos[currentLodTier],
+              repShaftMat,
+              vseprAnim.repShaftRecords.length,
+            );
+            for (let i = 0; i < shaftColorEntries.length; i++) {
+              repShaftInst.setColorAt(i, _colorScratch.set(shaftColorEntries[i]));
+            }
+            if (repShaftInst.instanceColor) repShaftInst.instanceColor.needsUpdate = true;
+            repShaftInst.renderOrder = 8;
+            repShaftInst.frustumCulled = false;
+            lodTrackedCyls.push(repShaftInst);
+            subGroup.add(repShaftInst);
+            vseprAnim.repShaftInst = repShaftInst;
+          }
+
+          if (vseprAnim.repArrowRecords.length > 0) {
+            const repArrowMat = new THREE.MeshPhysicalMaterial({
+              color: 0xffffff,
+              emissive: 0x0f172a,
+              emissiveIntensity: 0.45,
+              roughness: 0.2,
+              metalness: 0.2,
+              clearcoat: 0.85,
+            });
+            const repArrowInst = new THREE.InstancedMesh(
+              lodConeGeos[currentLodTier],
+              repArrowMat,
+              vseprAnim.repArrowRecords.length,
+            );
+            for (let i = 0; i < arrowColorEntries.length; i++) {
+              repArrowInst.setColorAt(i, _colorScratch.set(arrowColorEntries[i]));
+            }
+            if (repArrowInst.instanceColor) repArrowInst.instanceColor.needsUpdate = true;
+            repArrowInst.renderOrder = 8;
+            repArrowInst.frustumCulled = false;
+            lodTrackedCones.push(repArrowInst);
+            subGroup.add(repArrowInst);
+            vseprAnim.repArrowInst = repArrowInst;
+          }
+
+          vseprAnim.hasAnimatedItems = true;
+        }
+
+        if (vseprAnim.hasAnimatedItems) {
+          updateVseprAnimation(performance.now() * 0.001);
+        }
+      }
+
       // 4. Symmetry Mirror Plane (sigma) Layer — only render when the molecule
       // actually possesses internal plane(s) of symmetry (never on chiral molecules).
       if (
@@ -2240,6 +2986,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
 
     const rebuildScene = () => {
       clearTimeout(bondPulseTimerId);
+      resetVseprAnim();
       disposeGroupChildren(moleculeGroup);
       atomMeshes.length = 0;
       bondMeshes.length = 0;
@@ -2257,6 +3004,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
         showSymmetry: sym,
         showHydrogens: hyd,
         showEffects: eff,
+        showVsepr: vseprOn,
         rulerAtomIds: rIds,
         mirrorOverlay: mOv,
         ghostOverlay: gOv,
@@ -2400,6 +3148,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
           showSymmetry: sym,
           showHydrogens: hyd,
           showEffects: eff,
+          showVsepr: vseprOn,
           rulerIds: rIds,
         });
       }
@@ -2754,6 +3503,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     showSymmetry,
     showHydrogens,
     showEffects,
+    showVsepr,
     rulerAtomIds,
     mirrorOverlay?.enabled,
     mirrorOverlay?.superimposeFactor,
@@ -2856,6 +3606,8 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
       data-instanced="true"
       data-lod-tier="high"
       data-ar-mode={arConfig?.enabled ? 'true' : 'false'}
+      data-vsepr-active={vseprSummaryCounts.active ? 'true' : 'false'}
+      data-lone-pair-count={String(vseprSummaryCounts.lonePairCount)}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}

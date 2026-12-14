@@ -12,6 +12,11 @@ import type { PhysicalSubTab } from './PhysicalWorkspace';
 import type { QuizHubTab } from './QuizHubWorkspace';
 import type { LabHubTab } from './LabHubWorkspace';
 import { BrandLogo } from './BrandLogo';
+import {
+  TermsAndIntegrationsModal,
+  type LegalModalTab,
+} from './TermsAndIntegrationsModal';
+import { readOnboardingSession } from '../services/onboardingGate';
 
 interface StudioFooterProps {
   onNavigate?: (module: AppModule) => void;
@@ -36,6 +41,13 @@ export const StudioFooter: React.FC<StudioFooterProps> = ({
   onOpenCommandPalette,
 }) => {
   const [copiedEmail, setCopiedEmail] = useState(false);
+  const [legalOpen, setLegalOpen] = useState(false);
+  const [legalTab, setLegalTab] = useState<LegalModalTab>('terms');
+
+  const openLegal = (tab: LegalModalTab) => {
+    setLegalTab(tab);
+    setLegalOpen(true);
+  };
 
   const handleCopyEmail = async () => {
     try {
@@ -329,15 +341,36 @@ export const StudioFooter: React.FC<StudioFooterProps> = ({
           <p>
             © {new Date().getFullYear()} StereoLab 3D · Built for JEE Mains &amp; Advanced Class 11 &amp; 12 scholars.
           </p>
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <span>100% Local-First Vault</span>
             <span aria-hidden="true">·</span>
-            <span>BYOK Gemini Vision</span>
+            <button
+              type="button"
+              data-testid="footer-terms-btn"
+              onClick={() => openLegal('terms')}
+              className="hover:text-[var(--text-primary)] hover:underline cursor-pointer"
+            >
+              Terms &amp; Conditions
+            </button>
             <span aria-hidden="true">·</span>
-            <span>Open Chemistry Learning</span>
-          </p>
+            <button
+              type="button"
+              data-testid="footer-integrations-btn"
+              onClick={() => openLegal('integrations')}
+              className="hover:text-[var(--text-primary)] hover:underline cursor-pointer"
+            >
+              Integrations &amp; Features
+            </button>
+          </div>
         </div>
       </div>
+
+      <TermsAndIntegrationsModal
+        open={legalOpen}
+        initialTab={legalTab}
+        acceptedAt={readOnboardingSession()?.acceptedAt ?? null}
+        onClose={() => setLegalOpen(false)}
+      />
     </footer>
   );
 };

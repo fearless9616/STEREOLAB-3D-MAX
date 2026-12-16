@@ -203,7 +203,7 @@ export interface BuilderPiece {
   label: string;
   formulaTag: string;
   name: string;
-  category: 'functional' | 'chain' | 'ring' | 'atom';
+  category: 'bicyclo' | 'functional' | 'chain' | 'ring' | 'atom';
   defaultOrder?: 1 | 2 | 3;
 }
 

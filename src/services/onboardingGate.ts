@@ -1,4 +1,5 @@
-export const TERMS_VERSION = '1.0';
+export const APP_VERSION = 'V2.0';
+export const TERMS_VERSION = '2.0';
 export const ONBOARDING_STORAGE_KEY = 'stereolab_onboarding_session_v1';
 export const LOCAL_PROFILES_STORAGE_KEY = 'stereolab_local_profiles_v1';
 
@@ -107,9 +108,9 @@ export const STEREOLAB_FEATURE_MODULES: FeatureModuleItem[] = [
   {
     id: 'lab-3d',
     title: '3D Molecular Builder & VSEPR Lab',
-    metric: '33 Elements',
+    metric: '46 Presets · 60 Pieces',
     summary:
-      'Build molecules with lockable bond lengths & angles, Most Stable conformer optimization, CIP (R/S), Clean View, and Fullscreen Focus.',
+      'Build molecules & bicyclo rings with POS/COS/AOS symmetry planes, lockable bond lengths & angles, Most Stable optimization, and CIP (R/S).',
   },
   {
     id: 'compare-3d',

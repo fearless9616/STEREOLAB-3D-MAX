@@ -3,16 +3,21 @@ import assert from 'node:assert/strict';
 import {
   analyzeLocalStereochemistry,
   attachBuilderPiece,
+  attachBuilderPieceToAtoms,
+  capOpenValencesWithHydrogen,
   computeCyclohexaneChairFlip,
   computeDBE,
   computeNewmanPotentialEnergy,
   computeOpticalRotationMetrics,
+  connectOrBridgeAtoms,
+  deleteAtomsFromMolecule,
   determineRSFrom3D,
   flipAlkeneCisTrans,
   invertChiralityAtAtom,
   measureAngle,
   measureDistance,
   parseChemicalFormula,
+  replaceElementOnAtoms,
 } from './engine';
 import type { Molecule3D } from '../types/chemistry';
 import {
@@ -20,6 +25,7 @@ import {
   CHLOROBUTANE_R,
   CHLOROBUTANE_S,
   CIS_2_BUTENE,
+  CYCLOHEXANE_CHAIR,
   D_TARTARIC_ACID,
   ETHYNE,
   LACTIC_ACID_R,
@@ -329,5 +335,203 @@ test('valence checker still flags genuinely over-valent carbon, nitrogen, oxygen
   assert.match(res.summary.valenceWarnings[0], /C#0 exceeds standard valence/);
 });
 
+test('bicyclo & expanded builder pieces produce exact formulas and zero valence warnings', () => {
+  const methane: Molecule3D = {
+    id: 'ch4',
+    iupacName: 'Methane',
+    commonName: 'Methane',
+    formula: 'CH4',
+    molecularWeight: 16.04,
+    source: 'BUILDER',
+    atoms: [
+      { id: 0, element: 'C', x: 0, y: 0, z: 0, hybridization: 'SP3' },
+      { id: 1, element: 'H', x: 0.63, y: 0.63, z: 0.63, hybridization: 'NONE' },
+      { id: 2, element: 'H', x: -0.63, y: -0.63, z: 0.63, hybridization: 'NONE' },
+      { id: 3, element: 'H', x: -0.63, y: 0.63, z: -0.63, hybridization: 'NONE' },
+      { id: 4, element: 'H', x: 0.63, y: -0.63, z: -0.63, hybridization: 'NONE' },
+    ],
+    bonds: [
+      { fromId: 0, toId: 1, order: 1, stereo: 'NONE' },
+      { fromId: 0, toId: 2, order: 1, stereo: 'NONE' },
+      { fromId: 0, toId: 3, order: 1, stereo: 'NONE' },
+      { fromId: 0, toId: 4, order: 1, stereo: 'NONE' },
+    ],
+  };
 
+  const cases: Array<[string, string]> = [
+    ['NORBORNYL', 'C8H14'],
+    ['BICYCLO_222', 'C9H16'],
+    ['BICYCLO_111', 'C6H10'],
+    ['BICYCLO_110', 'C5H8'],
+    ['DECALIN', 'C11H20'],
+    ['HYDRINDANE', 'C10H18'],
+    ['OXABICYCLO', 'C7H12O'],
+    ['SPIROPENTYL', 'C6H10'],
+    ['CF3', 'C2H3F3'],
+    ['SO3H', 'CH4O3S'],
+    ['NME2', 'C3H9N'],
+    ['ALLYL', 'C4H8'],
+    ['ISOBUTYL', 'C5H12'],
+    ['CYCLOBUTYL', 'C5H10'],
+    ['FURYL', 'C5H6O'],
+  ];
 
+  for (const [pieceId, expectedFormula] of cases) {
+    const built = attachBuilderPiece(methane, 0, pieceId, 1, 'NONE');
+    assert.equal(built.formula, expectedFormula, `Expected ${pieceId} -> ${expectedFormula}, got ${built.formula}`);
+    const { summary } = analyzeLocalStereochemistry(built.atoms, built.bonds);
+    assert.deepEqual(
+      summary.valenceWarnings,
+      [],
+      `Unexpected valence warning for ${pieceId}: ${summary.valenceWarnings.join('; ')}`,
+    );
+  }
+});
+
+test('multi-atom delete, batch attach, element swap, and cap-H behave cleanly', () => {
+  const methane: Molecule3D = {
+    id: 'ch4',
+    iupacName: 'Methane',
+    commonName: 'Methane',
+    formula: 'CH4',
+    molecularWeight: 16.04,
+    source: 'BUILDER',
+    atoms: [
+      { id: 0, element: 'C', x: 0, y: 0, z: 0, hybridization: 'SP3' },
+      { id: 1, element: 'H', x: 0.63, y: 0.63, z: 0.63, hybridization: 'NONE' },
+      { id: 2, element: 'H', x: -0.63, y: -0.63, z: 0.63, hybridization: 'NONE' },
+      { id: 3, element: 'H', x: -0.63, y: 0.63, z: -0.63, hybridization: 'NONE' },
+      { id: 4, element: 'H', x: 0.63, y: -0.63, z: -0.63, hybridization: 'NONE' },
+    ],
+    bonds: [
+      { fromId: 0, toId: 1, order: 1, stereo: 'NONE' },
+      { fromId: 0, toId: 2, order: 1, stereo: 'NONE' },
+      { fromId: 0, toId: 3, order: 1, stereo: 'NONE' },
+      { fromId: 0, toId: 4, order: 1, stereo: 'NONE' },
+    ],
+  };
+
+  // Batch delete 2 hydrogens at once
+  const ch2Radical = deleteAtomsFromMolecule(methane, [1, 2]);
+  assert.equal(ch2Radical.atoms.length, 3);
+  assert.equal(ch2Radical.bonds.length, 2);
+
+  // Guard: deleting all atoms keeps molecule intact
+  const guarded = deleteAtomsFromMolecule(methane, [0, 1, 2, 3, 4]);
+  assert.equal(guarded.atoms.length, 5);
+
+  // Cap open valences restores CH4
+  const capped = capOpenValencesWithHydrogen(ch2Radical);
+  assert.equal(capped.formula, 'CH4');
+  assert.equal(capped.atoms.length, 5);
+
+  // Batch replace 2 hydrogens -> Fluorine (CH2F2)
+  const difluoromethane = replaceElementOnAtoms(methane, [1, 2], 'F');
+  assert.equal(difluoromethane.formula, 'CH2F2');
+
+  // Batch attach -CH3 onto 2 selected hydrogens -> Propane (C3H8)
+  const propane = attachBuilderPieceToAtoms(methane, [1, 2], 'CH3', 1, 'NONE');
+  assert.equal(propane.formula, 'C3H8');
+});
+
+test('connectOrBridgeAtoms turns cyclohexane into bicyclo[2.2.1]heptane and bicyclo[2.2.2]octane cleanly', () => {
+  // C1 (id 0) and C4 (id 3) on CYCLOHEXANE_CHAIR
+  const norbornane = connectOrBridgeAtoms(CYCLOHEXANE_CHAIR, 0, 3, 'ch2-bridge');
+  assert.equal(norbornane.formula, 'C7H12');
+  assert.deepEqual(
+    analyzeLocalStereochemistry(norbornane.atoms, norbornane.bonds).summary.valenceWarnings,
+    [],
+  );
+
+  const bicyclo222 = connectOrBridgeAtoms(CYCLOHEXANE_CHAIR, 0, 3, 'ch2ch2-bridge');
+  assert.equal(bicyclo222.formula, 'C8H14');
+  assert.deepEqual(
+    analyzeLocalStereochemistry(bicyclo222.atoms, bicyclo222.bonds).summary.valenceWarnings,
+    [],
+  );
+
+  const oxanorbornane = connectOrBridgeAtoms(CYCLOHEXANE_CHAIR, 0, 3, 'o-bridge');
+  assert.equal(oxanorbornane.formula, 'C6H10O');
+
+  // Direct C1-C4 bond fuses cyclohexane into bicyclo[2.2.0]hexane (C6H10)
+  const fused = connectOrBridgeAtoms(CYCLOHEXANE_CHAIR, 0, 3, 'bond', 1);
+  assert.equal(fused.formula, 'C6H10');
+});
+
+test('bicyclo benzene builder pieces and ring-fusion modes create Naphthalene, Tetralin, Indane cleanly', () => {
+  const methane: Molecule3D = {
+    id: 'ch4',
+    iupacName: 'Methane',
+    commonName: 'Methane',
+    formula: 'CH4',
+    molecularWeight: 16.04,
+    source: 'BUILDER',
+    atoms: [
+      { id: 0, element: 'C', x: 0, y: 0, z: 0, hybridization: 'SP3' },
+      { id: 1, element: 'H', x: 0.63, y: 0.63, z: 0.63, hybridization: 'NONE' },
+      { id: 2, element: 'H', x: -0.63, y: -0.63, z: 0.63, hybridization: 'NONE' },
+      { id: 3, element: 'H', x: -0.63, y: 0.63, z: -0.63, hybridization: 'NONE' },
+      { id: 4, element: 'H', x: 0.63, y: -0.63, z: -0.63, hybridization: 'NONE' },
+    ],
+    bonds: [
+      { fromId: 0, toId: 1, order: 1, stereo: 'NONE' },
+      { fromId: 0, toId: 2, order: 1, stereo: 'NONE' },
+      { fromId: 0, toId: 3, order: 1, stereo: 'NONE' },
+      { fromId: 0, toId: 4, order: 1, stereo: 'NONE' },
+    ],
+  };
+
+  const newPieceCases: Array<[string, string]> = [
+    ['NAPHTHYL', 'C11H10'],
+    ['BENZOCYCLOBUTENYL', 'C9H10'],
+    ['INDANYL', 'C10H12'],
+    ['INDOLYL', 'C9H9N'],
+    ['NORBORNENYL', 'C8H12'],
+    ['ADAMANTYL', 'C11H18'],
+    ['BIPHENYL_GRP', 'C13H12'],
+    ['THIENYL', 'C5H6S'],
+  ];
+
+  for (const [pieceId, expectedFormula] of newPieceCases) {
+    const built = attachBuilderPiece(methane, 0, pieceId, 1, 'NONE');
+    assert.equal(built.formula, expectedFormula, `Expected ${pieceId} -> ${expectedFormula}, got ${built.formula}`);
+    const { summary } = analyzeLocalStereochemistry(built.atoms, built.bonds);
+    assert.deepEqual(
+      summary.valenceWarnings,
+      [],
+      `Unexpected valence warning for ${pieceId}: ${summary.valenceWarnings.join('; ')}`,
+    );
+  }
+
+  // Fuse adjacent Benzene C0-C1 with +Benzo -> Naphthalene C10H8
+  const naphthaleneFromBenzene = connectOrBridgeAtoms(BENZENE, 0, 1, 'benzo-fuse');
+  assert.equal(naphthaleneFromBenzene.formula, 'C10H8');
+  assert.deepEqual(
+    analyzeLocalStereochemistry(naphthaleneFromBenzene.atoms, naphthaleneFromBenzene.bonds).summary.valenceWarnings,
+    [],
+  );
+
+  // Fuse Benzene C0-C1 with +C4H8 -> Tetralin C10H12
+  const tetralinFromBenzene = connectOrBridgeAtoms(BENZENE, 0, 1, 'ch2x4-bridge');
+  assert.equal(tetralinFromBenzene.formula, 'C10H12');
+  assert.deepEqual(
+    analyzeLocalStereochemistry(tetralinFromBenzene.atoms, tetralinFromBenzene.bonds).summary.valenceWarnings,
+    [],
+  );
+
+  // Fuse Benzene C0-C1 with +C3H6 -> Indane C9H10
+  const indaneFromBenzene = connectOrBridgeAtoms(BENZENE, 0, 1, 'ch2x3-bridge');
+  assert.equal(indaneFromBenzene.formula, 'C9H10');
+  assert.deepEqual(
+    analyzeLocalStereochemistry(indaneFromBenzene.atoms, indaneFromBenzene.bonds).summary.valenceWarnings,
+    [],
+  );
+
+  // Bridge Benzene C0-C3 with +CH=CH -> 1,4-ethenobenzene (C8H6)
+  const barreleneFromBenzene = connectOrBridgeAtoms(BENZENE, 0, 3, 'chch-bridge');
+  assert.equal(barreleneFromBenzene.formula, 'C8H6');
+  assert.deepEqual(
+    analyzeLocalStereochemistry(barreleneFromBenzene.atoms, barreleneFromBenzene.bonds).summary.valenceWarnings,
+    [],
+  );
+});

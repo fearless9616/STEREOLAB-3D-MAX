@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  APP_VERSION,
   isAutostartBypass,
   shouldShowAuthGate,
   STEREOLAB_FEATURE_MODULES,
@@ -149,6 +150,8 @@ test('shouldShowAuthGate gates new visitors, outdated terms, and signed-out sess
 });
 
 test('integrations, features, and terms catalogs are populated and complete', () => {
+  assert.equal(APP_VERSION, 'V2.0');
+  assert.equal(TERMS_VERSION, '2.0');
   assert.ok(STEREOLAB_INTEGRATIONS.length >= 6);
   assert.ok(STEREOLAB_FEATURE_MODULES.length >= 6);
   assert.ok(TERMS_AND_PRIVACY_SECTIONS.length >= 5);

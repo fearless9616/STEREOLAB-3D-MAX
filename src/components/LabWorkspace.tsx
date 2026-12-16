@@ -5,6 +5,7 @@ import {
   Atom,
   Camera,
   Check,
+  CheckSquare,
   ChevronDown,
   ChevronUp,
   Copy,
@@ -13,8 +14,10 @@ import {
   EyeOff,
   FlipHorizontal2,
   GitBranch,
+  Grid2x2,
   Info,
   Layers,
+  Link2,
   Loader2,
   Lock,
   Maximize2,
@@ -28,6 +31,7 @@ import {
   RotateCcw,
   Ruler,
   Save,
+  Search,
   Send,
   SlidersHorizontal,
   Sparkles,
@@ -47,28 +51,38 @@ import type {
 } from '../types/chemistry';
 import {
   analyzeLocalStereochemistry,
-  attachBuilderPiece,
+  attachBuilderPieceToAtoms,
   BUILDER_PIECES,
+  capOpenValencesWithHydrogen,
+  connectOrBridgeAtoms,
   cycleBondOrderInMolecule,
-  deleteAtomFromMolecule,
+  deleteAtomsFromMolecule,
   flipAlkeneCisTrans,
   invertChiralityAtAtom,
   measureAngle,
   measureDistance,
+  replaceElementOnAtoms,
+  type BridgeMode,
 } from '../chemistry/engine';
 import {
+  BENZENE,
+  BICYCLO_CORE_PRESETS,
   CIS_2_BUTENE,
+  CYCLOHEXANE_CHAIR,
   DIMETHYLALLENE,
   ETHYNE,
   ISOMER_FAMILIES,
   LACTIC_ACID_R,
   METHANE_CORE,
+  PRESET_CATEGORY_GROUPS,
   STABLE_STRUCTURE_CATALOG,
   STARTER_PRESETS,
   TRANS_2_BUTENE,
+  type PresetCategoryGroup,
 } from '../chemistry/presets';
 import { analyzeCondensedFormula } from '../chemistry/condensedFormula';
 import { analyzeMolecularEffects3D } from '../chemistry/molecularEffects3D';
+import { analyzeMoleculeSymmetry3D } from '../chemistry/symmetry3D';
 import { analyzeMoleculeVsepr3D } from '../chemistry/vsepr3D';
 import {
   computeMostStableStructure,
@@ -95,6 +109,7 @@ import { generateLocalIsomersForMolecule } from '../chemistry/localIsomerGenerat
 import {
   MolecularViewport3D,
   type MolecularRenderStyle,
+  type PointerSelectModifiers,
   type SelectedBondInfo,
 } from './MolecularViewport3D';
 import { triggerSensoryFeedback } from '../services/sensoryFeedback';
@@ -114,7 +129,7 @@ interface LabWorkspaceProps {
   onConsumeInitialAr?: () => void;
 }
 
-type DockTab = 'studio' | 'builder' | 'condensed';
+type DockTab = 'studio' | 'presets' | 'builder' | 'condensed';
 
 const isVseprFocusedMolecule = (mol: Molecule3D): boolean => {
   if (mol.id.includes('vsepr')) return true;
@@ -138,15 +153,26 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
   const [renderStyle, setRenderStyle] = useState<MolecularRenderStyle>('ball-and-stick');
   const [arOpen, setArOpen] = useState(initialArOpen);
   const [selectedAtomId, setSelectedAtomId] = useState<number | null>(null);
+  const [selectedAtomIds, setSelectedAtomIds] = useState<number[]>([]);
+  const [multiSelectMode, setMultiSelectMode] = useState(false);
   const [selectedBond, setSelectedBond] = useState<SelectedBondInfo | null>(null);
   const [viewPlane, setViewPlane] = useState<ViewPlanePreset>('FREE');
   const [resetTrigger, setResetTrigger] = useState(0);
   const [orbitalMode, setOrbitalMode] = useState<ArOrbitalMode>('pi');
   const [showHybridPlanes, setShowHybridPlanes] = useState(false);
   const [showChiral, setShowChiral] = useState(true);
-  const [showSymmetry, setShowSymmetry] = useState(
-    Boolean(molecule.symmetryPlanes && molecule.symmetryPlanes.length > 0),
-  );
+  const isAutoSymmetryPreset = (mol: Molecule3D) =>
+    Boolean(mol.symmetryPlanes && mol.symmetryPlanes.length > 0) ||
+    mol.id === 'tetrafluorocot-s4';
+  const [showSymmetry, setShowSymmetry] = useState(() => isAutoSymmetryPreset(molecule));
+  const symmetryManualPrefRef = useRef<boolean | null>(null);
+  const handleToggleSymmetry = () => {
+    setShowSymmetry((prev) => {
+      const next = !prev;
+      symmetryManualPrefRef.current = next;
+      return next;
+    });
+  };
   const [showHydrogens, setShowHydrogens] = useState(true);
   const [showEffects, setShowEffects] = useState(true);
   const [showVsepr, setShowVsepr] = useState(() => isVseprFocusedMolecule(molecule));
@@ -160,6 +186,11 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
 
   // Sleek Dock & Drawer States (starts collapsed on phones so 3D stage fills the screen!)
   const [dockTab, setDockTab] = useState<DockTab>('studio');
+  const [presetCategoryFilter, setPresetCategoryFilter] = useState<
+    'all' | PresetCategoryGroup['id']
+  >('all');
+  const [presetSearchQuery, setPresetSearchQuery] = useState('');
+  const pendingPresetSelectionRef = useRef<number[] | null>(null);
   const [dockExpanded, setDockExpanded] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 768 : true,
   );
@@ -196,10 +227,11 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
   }, [initialArOpen, onConsumeInitialAr]);
 
   // Builder state
-  const [pieceCategory, setPieceCategory] = useState<BuilderPiece['category']>('functional');
+  const [pieceCategory, setPieceCategory] = useState<BuilderPiece['category']>('bicyclo');
   const [builderShowLocks, setBuilderShowLocks] = useState(false);
   const [attachOrder, setAttachOrder] = useState<1 | 2 | 3>(1);
   const [attachStereo, setAttachStereo] = useState<BondStereo>('NONE');
+  const [swapElementValue, setSwapElementValue] = useState<string>('');
 
   // Bond length & angle constraint editor state
   const [selectedBondKeyForLock, setSelectedBondKeyForLock] = useState<string>('');
@@ -266,6 +298,11 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
     [displayMolecule, selectedAtomId],
   );
 
+  const symmetryReport = useMemo(
+    () => analyzeMoleculeSymmetry3D(displayMolecule),
+    [displayMolecule],
+  );
+
   useEffect(() => {
     setAiAnalysis(null);
     setAiError(null);
@@ -275,12 +312,27 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
     setLabIsomersNeedsKey(false);
     setTutorAnswer(null);
     setTutorNeedsKey(false);
-    setSelectedAtomId(null);
+
+    const pendingSel = pendingPresetSelectionRef.current;
+    pendingPresetSelectionRef.current = null;
+    if (pendingSel && pendingSel.length > 0) {
+      setSelectedAtomIds(pendingSel);
+      setSelectedAtomId(pendingSel[pendingSel.length - 1]);
+      setMultiSelectMode(true);
+    } else {
+      setSelectedAtomId(null);
+      setSelectedAtomIds([]);
+    }
+
     setSelectedBond(null);
     setSelectedBondKeyForLock('');
     setSelectedAngleIdForLock('');
     setRulerAtomIds([]);
-    setShowSymmetry(Boolean(molecule.symmetryPlanes && molecule.symmetryPlanes.length > 0));
+    if (symmetryManualPrefRef.current !== null) {
+      setShowSymmetry(symmetryManualPrefRef.current);
+    } else {
+      setShowSymmetry(isAutoSymmetryPreset(molecule));
+    }
     setShowVsepr(isVseprFocusedMolecule(molecule));
     setHudDetailsOpen(false);
     if (skipBannerClearRef.current) {
@@ -289,6 +341,16 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
       setStabilityBanner(null);
     }
   }, [molecule.id]);
+
+  // Prune any stale selected atom IDs after undo/redo or atom deletions
+  useEffect(() => {
+    const validIds = new Set(displayMolecule.atoms.map((a) => a.id));
+    setSelectedAtomIds((prev) => {
+      const filtered = prev.filter((id) => validIds.has(id));
+      return filtered.length === prev.length ? prev : filtered;
+    });
+    setSelectedAtomId((prev) => (prev !== null && validIds.has(prev) ? prev : null));
+  }, [displayMolecule.atoms]);
 
   const selectedAtom = useMemo(
     () => displayMolecule.atoms.find((a) => a.id === selectedAtomId) ?? null,
@@ -414,7 +476,7 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
     }
   }, [rulerAtomIds, angleCandidates, selectedAngleIdForLock, activeAngleConstraints]);
 
-  const handleSelectAtom = (atomId: number | null) => {
+  const handleSelectAtom = (atomId: number | null, modifiers?: PointerSelectModifiers) => {
     setSelectedBond(null);
     if (rulerMode) {
       if (atomId === null) return;
@@ -428,15 +490,53 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
       });
       return;
     }
+
+    const additive = Boolean(
+      multiSelectMode || modifiers?.shiftKey || modifiers?.ctrlKey || modifiers?.metaKey,
+    );
+
+    if (atomId === null) {
+      if (!additive) {
+        setSelectedAtomIds([]);
+        setSelectedAtomId(null);
+      }
+      return;
+    }
+
+    if (additive) {
+      setSelectedAtomIds((prev) => {
+        const exists = prev.includes(atomId);
+        const next = exists ? prev.filter((id) => id !== atomId) : [...prev, atomId];
+        setSelectedAtomId(next.length > 0 ? next[next.length - 1] : null);
+        return next;
+      });
+      return;
+    }
+
+    setSelectedAtomIds([atomId]);
     setSelectedAtomId(atomId);
   };
 
+  const effectiveSelectedIds = useMemo(
+    () =>
+      selectedAtomIds.length > 0
+        ? selectedAtomIds
+        : selectedAtomId !== null
+          ? [selectedAtomId]
+          : [],
+    [selectedAtomIds, selectedAtomId],
+  );
+
   const handleAttachPiece = (pieceId: string, explicitTargetId?: number | null) => {
-    const targetId =
-      explicitTargetId !== undefined ? explicitTargetId : selectedAtomId;
-    const updated = attachBuilderPiece(
+    const targets =
+      explicitTargetId !== undefined
+        ? explicitTargetId !== null
+          ? [explicitTargetId]
+          : []
+        : effectiveSelectedIds;
+    const updated = attachBuilderPieceToAtoms(
       displayMolecule,
-      targetId,
+      targets,
       pieceId,
       attachOrder,
       attachStereo,
@@ -449,11 +549,71 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
   };
 
   const handleDeleteSelected = () => {
-    if (selectedAtomId === null) return;
-    const updated = deleteAtomFromMolecule(displayMolecule, selectedAtomId);
+    if (effectiveSelectedIds.length === 0) return;
+    const updated = deleteAtomsFromMolecule(displayMolecule, effectiveSelectedIds);
+    if (updated === displayMolecule) return;
     triggerSensoryFeedback('atomDelete');
+    setSelectedAtomIds([]);
     setSelectedAtomId(null);
     onChangeMolecule(updated, true);
+  };
+
+  const handleBridgeSelectedAtoms = (mode: BridgeMode) => {
+    if (effectiveSelectedIds.length < 2) return;
+    const atomAId = effectiveSelectedIds[effectiveSelectedIds.length - 2];
+    const atomBId = effectiveSelectedIds[effectiveSelectedIds.length - 1];
+    const updated = connectOrBridgeAtoms(
+      displayMolecule,
+      atomAId,
+      atomBId,
+      mode,
+      attachOrder,
+    );
+    triggerSensoryFeedback('bondCreate', {
+      bondOrder: mode === 'bond' ? attachOrder : 1,
+      bondStereo: 'NONE',
+    });
+    onChangeMolecule(updated, true);
+  };
+
+  const handleReplaceSelectedElements = (element: string) => {
+    if (!element || effectiveSelectedIds.length === 0) return;
+    const updated = replaceElementOnAtoms(displayMolecule, effectiveSelectedIds, element);
+    triggerSensoryFeedback('bondCycle', { bondOrder: 1 });
+    onChangeMolecule(updated, true);
+  };
+
+  const handleCapHydrogens = () => {
+    const updated = capOpenValencesWithHydrogen(
+      displayMolecule,
+      effectiveSelectedIds.length > 0 ? effectiveSelectedIds : undefined,
+    );
+    if (updated === displayMolecule) return;
+    triggerSensoryFeedback('bondCreate', { bondOrder: 1, bondStereo: 'NONE' });
+    onChangeMolecule(updated, true);
+  };
+
+  const handleSelectSubset = (subset: 'heavy' | 'hydrogens' | 'invert' | 'clear') => {
+    if (subset === 'clear') {
+      setSelectedAtomIds([]);
+      setSelectedAtomId(null);
+      return;
+    }
+    let next: number[] = [];
+    if (subset === 'heavy') {
+      next = displayMolecule.atoms.filter((a) => a.element !== 'H').map((a) => a.id);
+    } else if (subset === 'hydrogens') {
+      next = displayMolecule.atoms.filter((a) => a.element === 'H').map((a) => a.id);
+    } else if (subset === 'invert') {
+      const curr = new Set(effectiveSelectedIds);
+      next = displayMolecule.atoms.filter((a) => !curr.has(a.id)).map((a) => a.id);
+    }
+    setMultiSelectMode(true);
+    setSelectedAtomIds(next);
+    setSelectedAtomId(next.length > 0 ? next[next.length - 1] : null);
+    if (next.length > 0) {
+      triggerSensoryFeedback('atomSelect');
+    }
   };
 
   const handleCycleBond = () => {
@@ -577,6 +737,7 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
       true,
     );
     setSelectedAtomId(0);
+    setSelectedAtomIds([0]);
     setMirrorEnabled(false);
     setRulerAtomIds([]);
   };
@@ -723,6 +884,68 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
     [pieceCategory],
   );
 
+  const pieceCounts = useMemo(
+    () => ({
+      bicyclo: BUILDER_PIECES.filter((p) => p.category === 'bicyclo').length,
+      functional: BUILDER_PIECES.filter((p) => p.category === 'functional').length,
+      chain: BUILDER_PIECES.filter((p) => p.category === 'chain').length,
+      ring: BUILDER_PIECES.filter((p) => p.category === 'ring').length,
+      atom: BUILDER_PIECES.filter((p) => p.category === 'atom').length,
+    }),
+    [],
+  );
+
+  const filteredPresetCatalog = useMemo(() => {
+    const normalizeSearch = (text: string) =>
+      text
+        .toLowerCase()
+        .replace(/[₀₁₂₃₄₅₆₇₈₉]/g, (ch) => String('₀₁₂₃₄₅₆₇₈₉'.indexOf(ch)))
+        .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/g, (ch) => String('⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(ch)));
+    const groups =
+      presetCategoryFilter === 'all'
+        ? PRESET_CATEGORY_GROUPS
+        : PRESET_CATEGORY_GROUPS.filter((g) => g.id === presetCategoryFilter);
+    const q = normalizeSearch(presetSearchQuery.trim());
+    const list = groups.flatMap((g) =>
+      g.presets.map((p) => ({ preset: p, groupLabel: g.shortLabel })),
+    );
+    if (!q) return list;
+    return list.filter(
+      ({ preset, groupLabel }) =>
+        normalizeSearch(preset.commonName).includes(q) ||
+        normalizeSearch(preset.iupacName).includes(q) ||
+        normalizeSearch(preset.formula).includes(q) ||
+        normalizeSearch(preset.opticalActivityHint ?? '').includes(q) ||
+        normalizeSearch(groupLabel).includes(q),
+    );
+  }, [presetCategoryFilter, presetSearchQuery]);
+
+  const handleLoadStarterRecipe = (kind: 'bicyclo-benzene' | 'norbornane') => {
+    if (kind === 'bicyclo-benzene') {
+      if (displayMolecule.id === BENZENE.id) {
+        setSelectedAtomIds([0, 1]);
+        setSelectedAtomId(1);
+        setMultiSelectMode(true);
+      } else {
+        pendingPresetSelectionRef.current = [0, 1];
+        onChangeMolecule({ ...BENZENE }, true);
+      }
+    } else {
+      if (displayMolecule.id === CYCLOHEXANE_CHAIR.id) {
+        setSelectedAtomIds([0, 3]);
+        setSelectedAtomId(3);
+        setMultiSelectMode(true);
+      } else {
+        pendingPresetSelectionRef.current = [0, 3];
+        onChangeMolecule({ ...CYCLOHEXANE_CHAIR }, true);
+      }
+    }
+    setBuilderShowLocks(false);
+    setPieceCategory('bicyclo');
+    setDockTab('builder');
+    setDockExpanded(true);
+  };
+
   const opticalColorClass =
     localStereo.opticalActivity === 'Optically Active'
       ? 'text-emerald-500 dark:text-[#34D399]'
@@ -778,15 +1001,19 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
               const found = STARTER_PRESETS.find((p) => p.id === e.target.value);
               if (found) onChangeMolecule({ ...found }, true);
             }}
-            className="h-8 px-2 sm:px-2.5 rounded-lg bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] text-xs font-semibold text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)] min-w-0 flex-1 sm:flex-none max-w-[180px] sm:max-w-[205px] truncate cursor-pointer"
+            className="h-8 px-2 sm:px-2.5 rounded-lg bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] text-xs font-semibold text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)] min-w-0 flex-1 sm:flex-none max-w-[180px] sm:max-w-[215px] truncate cursor-pointer"
           >
             {!STARTER_PRESETS.some((p) => p.id === displayMolecule.id) && (
               <option value="custom">Custom Structure</option>
             )}
-            {STARTER_PRESETS.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.commonName}
-              </option>
+            {PRESET_CATEGORY_GROUPS.map((grp) => (
+              <optgroup key={grp.id} label={grp.label}>
+                {grp.presets.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.commonName}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
 
@@ -923,6 +1150,7 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                 molecule={displayMolecule}
                 renderStyle={renderStyle}
                 selectedAtomId={selectedAtomId}
+                selectedAtomIds={effectiveSelectedIds}
                 onSelectAtom={handleSelectAtom}
                 onSelectBond={setSelectedBond}
                 onDropBuilderPiece={(pieceId, targetId) => handleAttachPiece(pieceId, targetId)}
@@ -970,10 +1198,14 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                           {!STARTER_PRESETS.some((p) => p.id === displayMolecule.id) && (
                             <option value="custom" className="bg-[#0B1022]">Custom</option>
                           )}
-                          {STARTER_PRESETS.map((p) => (
-                            <option key={p.id} value={p.id} className="bg-[#0B1022]">
-                              {p.commonName}
-                            </option>
+                          {PRESET_CATEGORY_GROUPS.map((grp) => (
+                            <optgroup key={grp.id} label={grp.shortLabel} className="bg-[#0B1022]">
+                              {grp.presets.map((p) => (
+                                <option key={p.id} value={p.id} className="bg-[#0B1022]">
+                                  {p.commonName}
+                                </option>
+                              ))}
+                            </optgroup>
                           ))}
                         </select>
                       )}
@@ -1087,6 +1319,54 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                         </button>
                       )}
                     </div>
+
+                    {/* Symmetry (POS / COS / AOS) & Chiral/Achiral Compact Strip (shown when Symmetry overlay is active) */}
+                    {showSymmetry && (
+                      <div
+                        data-testid="symmetry-hud-strip"
+                        className="inline-flex flex-wrap items-center gap-1 px-2 py-1 rounded-xl bg-[#0B1022]/90 border border-white/12 shadow-md pointer-events-auto max-w-full"
+                      >
+                        <span
+                          className={`font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded border whitespace-nowrap ${
+                            symmetryReport.hasPos
+                              ? 'bg-teal-500/18 border-teal-400/50 text-[#5EEAD4]'
+                              : 'bg-white/5 border-white/10 text-[#94A3B8]'
+                          }`}
+                        >
+                          {symmetryReport.hasPos ? `POS (${symmetryReport.posCount}σ)` : 'No POS'}
+                        </span>
+                        <span
+                          className={`font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded border whitespace-nowrap ${
+                            symmetryReport.hasCos
+                              ? 'bg-amber-500/18 border-amber-400/50 text-[#FDE68A]'
+                              : 'bg-white/5 border-white/10 text-[#94A3B8]'
+                          }`}
+                        >
+                          {symmetryReport.hasCos ? 'COS (i)' : 'No COS'}
+                        </span>
+                        <span
+                          className={`font-mono-tabular text-[10px] font-bold px-1.5 py-0.5 rounded border whitespace-nowrap ${
+                            symmetryReport.hasAos
+                              ? 'bg-fuchsia-500/20 border-fuchsia-400/50 text-[#F5D0FE]'
+                              : 'bg-white/5 border-white/10 text-[#94A3B8]'
+                          }`}
+                        >
+                          {symmetryReport.hasAos
+                            ? `AOS (${symmetryReport.aosAxes[0].label.split(' ')[0]})`
+                            : 'No AOS'}
+                        </span>
+                        <span
+                          data-testid="symmetry-chiral-verdict"
+                          className={`font-mono-tabular text-[10px] font-extrabold px-1.5 py-0.5 rounded border whitespace-nowrap ${
+                            symmetryReport.isChiral
+                              ? 'bg-emerald-500/22 border-emerald-400/60 text-[#6EE7B7]'
+                              : 'bg-sky-500/16 border-sky-400/45 text-[#BAE6FD]'
+                          }`}
+                        >
+                          {symmetryReport.classification}
+                        </span>
+                      </div>
+                    )}
 
                     {/* Expandable On-Demand Insights Popover (only opens when user taps Info chip!) */}
                     {hudDetailsOpen && !stabilityBanner && hasExpandableInsights && (
@@ -1253,7 +1533,7 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                   </button>
                 </div>
 
-                {hudVisible && selectedAtom && (
+                {hudVisible && selectedAtom && effectiveSelectedIds.length <= 1 && (
                   <div className="px-2.5 py-1 rounded-lg bg-[#0B1022]/92 border border-[#38BDF8]/40 text-[11px] font-mono-tabular text-[#E2E8F0] flex items-center gap-1.5 shadow-md">
                     <span className="font-bold text-[#38BDF8]">
                       {selectedAtom.element}#{selectedAtom.id}
@@ -1268,6 +1548,13 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                         ({selectedAtom.chiralLabel})
                       </span>
                     )}
+                  </div>
+                )}
+
+                {hudVisible && (multiSelectMode || effectiveSelectedIds.length >= 2) && (
+                  <div className="px-2.5 py-1 rounded-lg bg-[#0B1022]/94 border border-[#C084FC]/55 text-[11px] font-mono-tabular text-[#E9D5FF] flex items-center gap-1.5 shadow-md">
+                    <CheckSquare className="w-3 h-3 text-[#C084FC]" />
+                    <span className="font-bold">{effectiveSelectedIds.length} selected</span>
                   </div>
                 )}
 
@@ -1298,8 +1585,79 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
               </div>
             </div>
 
-            {/* Desktop Bottom-Left Subtle 1-Line VSEPR Caption (never obstructs mobile or top of molecule) */}
-            {hudVisible && !hudDetailsOpen && !stabilityBanner && hasVseprSummary && vseprReport.focalSummary && (
+            {/* Compact Contextual Multi-Select Batch Bar (bottom-center, non-obstructive) */}
+            {hudVisible && !arOpen && (multiSelectMode || effectiveSelectedIds.length >= 2) && (
+              <div
+                data-testid="multi-select-floating-bar"
+                className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-20 max-w-[95%] px-2.5 py-1 rounded-xl bg-[#0B1022]/94 border border-[#C084FC]/50 shadow-xl flex items-center gap-1.5 overflow-x-auto no-scrollbar"
+              >
+                <span className="font-mono-tabular text-[11px] font-bold text-[#E9D5FF] whitespace-nowrap shrink-0">
+                  {effectiveSelectedIds.length > 0
+                    ? `${effectiveSelectedIds.length} atoms`
+                    : 'Tap atoms to select'}
+                </span>
+                {effectiveSelectedIds.length === 2 && (
+                  <>
+                    <button
+                      type="button"
+                      data-testid="floating-bond-selected-btn"
+                      onClick={() => handleBridgeSelectedAtoms('bond')}
+                      className="h-6 px-2 rounded-md bg-[#38BDF8]/18 hover:bg-[#38BDF8]/30 border border-[#38BDF8]/45 text-[10px] font-bold text-[#7DD3FC] whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      Bond
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="floating-benzo-fuse-btn"
+                      onClick={() => handleBridgeSelectedAtoms('benzo-fuse')}
+                      className="h-6 px-2 rounded-md bg-emerald-500/22 hover:bg-emerald-500/35 border border-emerald-400/55 text-[10px] font-bold text-emerald-200 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      +Benzo
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="floating-ch2-bridge-btn"
+                      onClick={() => handleBridgeSelectedAtoms('ch2-bridge')}
+                      className="h-6 px-2 rounded-md bg-[#7C5CFF]/25 hover:bg-[#7C5CFF]/40 border border-[#A78BFA]/50 text-[10px] font-bold text-[#DDD6FE] whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      +CH₂
+                    </button>
+                  </>
+                )}
+                {effectiveSelectedIds.length > 2 && (
+                  <span className="hidden sm:inline-block px-1.5 text-[10px] font-medium text-[#CBD5E1] whitespace-nowrap shrink-0">
+                    Tap any group below to attach to all {effectiveSelectedIds.length}
+                  </span>
+                )}
+                {effectiveSelectedIds.length > 0 && (
+                  <button
+                    type="button"
+                    data-testid="floating-delete-selected-btn"
+                    onClick={handleDeleteSelected}
+                    disabled={effectiveSelectedIds.length >= displayMolecule.atoms.length}
+                    className="h-6 px-2 rounded-md bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/45 text-[10px] font-bold text-rose-300 disabled:opacity-35 whitespace-nowrap shrink-0 flex items-center gap-1 cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Delete ({effectiveSelectedIds.length})</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMultiSelectMode(false);
+                    setSelectedAtomIds([]);
+                    setSelectedAtomId(null);
+                  }}
+                  aria-label="Exit multi-select mode"
+                  className="h-6 w-6 rounded-md bg-white/6 hover:bg-white/14 text-[#CBD5E1] flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            )}
+
+            {/* Desktop Bottom-Left Subtle 1-Line VSEPR Caption (never obstructs mobile or multi-select bar) */}
+            {hudVisible && !hudDetailsOpen && !stabilityBanner && !multiSelectMode && effectiveSelectedIds.length < 2 && hasVseprSummary && vseprReport.focalSummary && (
               <div
                 data-testid="vsepr-hud-strip"
                 className="hidden lg:inline-flex absolute bottom-2.5 left-3 z-20 items-center gap-2 px-2.5 py-1 rounded-lg bg-[#0B1022]/85 border border-amber-400/25 pointer-events-none"
@@ -1326,7 +1684,8 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                 {(
                   [
                     ['studio', 'Studio', 'Studio & Layers', SlidersHorizontal],
-                    ['builder', 'Builder', '3D Builder (33)', Wrench],
+                    ['presets', 'Presets', `Presets (${STARTER_PRESETS.length})`, Grid2x2],
+                    ['builder', 'Builder', `3D Builder (${BUILDER_PIECES.length})`, Wrench],
                     ['condensed', 'Formula', 'Condensed & Formula', TableProperties],
                   ] as const
                 ).map(([tabId, shortLabel, fullLabel, Icon]) => {
@@ -1474,7 +1833,7 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                           ['Effects', showEffects, () => setShowEffects((v) => !v), 'toggle-3d-effects'],
                           ['Planes', showHybridPlanes, () => setShowHybridPlanes((v) => !v), 'toggle-3d-planes'],
                           ['Chiral & CIP', showChiral, () => setShowChiral((v) => !v), 'toggle-3d-chiral'],
-                          ['Symmetry σ', showSymmetry, () => setShowSymmetry((v) => !v), 'toggle-3d-symmetry'],
+                          ['Symmetry (σ/i/Sₙ)', showSymmetry, handleToggleSymmetry, 'toggle-3d-symmetry'],
                         ] as const
                       ).map(([label, active, toggle, testId]) => (
                         <button
@@ -1574,17 +1933,139 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                   </div>
                 )}
 
+                {dockTab === 'presets' && (
+                  <div data-testid="presets-dock-panel" className="space-y-2">
+                    {/* Row 1: Category Filter Pills + Search Input */}
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar max-w-full">
+                        <button
+                          type="button"
+                          data-testid="preset-filter-all"
+                          onClick={() => setPresetCategoryFilter('all')}
+                          className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                            presetCategoryFilter === 'all'
+                              ? 'bg-[#7C5CFF] text-white'
+                              : 'bg-white/5 text-[#94A3B8] hover:text-white'
+                          }`}
+                        >
+                          All ({STARTER_PRESETS.length})
+                        </button>
+                        {PRESET_CATEGORY_GROUPS.map((grp) => (
+                          <button
+                            key={grp.id}
+                            type="button"
+                            data-testid={`preset-filter-${grp.id}`}
+                            onClick={() => setPresetCategoryFilter(grp.id)}
+                            className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                              presetCategoryFilter === grp.id
+                                ? 'bg-[#7C5CFF] text-white'
+                                : 'bg-white/5 text-[#94A3B8] hover:text-white'
+                            }`}
+                          >
+                            {grp.shortLabel} ({grp.presets.length})
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="relative flex items-center shrink-0 w-full sm:w-56">
+                        <Search className="w-3.5 h-3.5 text-[#94A3B8] absolute left-2.5 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={presetSearchQuery}
+                          onChange={(e) => setPresetSearchQuery(e.target.value)}
+                          placeholder="Search bicyclo, S4, C10H8..."
+                          aria-label="Search presets catalog"
+                          data-testid="preset-search-input"
+                          className="h-7 w-full pl-8 pr-7 rounded-lg bg-[#11182E] border border-white/12 text-[11px] text-white placeholder:text-[#64748B] focus:outline-none focus:border-[#38BDF8]"
+                        />
+                        {presetSearchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setPresetSearchQuery('')}
+                            aria-label="Clear preset search"
+                            className="absolute right-2 text-[#94A3B8] hover:text-white cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Row 2: 1-Tap Bicyclo Benzene & Cage Interactive Builder Recipes */}
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300 shrink-0 whitespace-nowrap">
+                        Build from Ring:
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="recipe-bicyclo-benzene"
+                        onClick={() => handleLoadStarterRecipe('bicyclo-benzene')}
+                        className="h-6 px-2.5 rounded-md bg-emerald-500/18 hover:bg-emerald-500/30 border border-emerald-400/50 text-[10px] font-bold text-emerald-200 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        Benzene (Select C1–C2) → Fuse +Benzo / +C₄H₈
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="recipe-norbornane"
+                        onClick={() => handleLoadStarterRecipe('norbornane')}
+                        className="h-6 px-2.5 rounded-md bg-[#38BDF8]/15 hover:bg-[#38BDF8]/25 border border-[#38BDF8]/45 text-[10px] font-bold text-[#7DD3FC] whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        Cyclohexane (Select C1–C4) → Bridge +CH₂
+                      </button>
+                    </div>
+
+                    {/* Row 3: Scrollable Preset Cards Tray */}
+                    <div className="flex items-stretch gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                      {filteredPresetCatalog.length === 0 ? (
+                        <p className="text-[11px] text-[#94A3B8] py-1">
+                          No presets match "{presetSearchQuery}". Try "Naphthalene", "Bicyclo", or "S4".
+                        </p>
+                      ) : (
+                        filteredPresetCatalog.map(({ preset, groupLabel }) => {
+                          const active = displayMolecule.id === preset.id;
+                          return (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              data-testid={`preset-card-${preset.id}`}
+                              onClick={() => onChangeMolecule({ ...preset }, true)}
+                              className={`px-2.5 py-1.5 rounded-lg border text-left flex flex-col justify-between gap-0.5 min-w-[178px] max-w-[238px] shrink-0 transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-[#7C5CFF]/24 border-[#A78BFA] text-white'
+                                  : 'bg-[#11182E] hover:bg-[#192344] border-white/10 hover:border-[#38BDF8]'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1.5 w-full">
+                                <span className="font-mono-tabular text-[10px] font-bold text-[#38BDF8] truncate">
+                                  {preset.formula}
+                                </span>
+                                <span className="text-[9px] font-semibold text-[#94A3B8] truncate">
+                                  {groupLabel}
+                                </span>
+                              </div>
+                              <span className="text-[11px] font-semibold text-white truncate w-full">
+                                {preset.commonName}
+                              </span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {dockTab === 'builder' && (
                   <div className="space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      {/* Piece Categories + Geometry Locks Mode */}
-                      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                    {/* Row 1: Category Tabs (Bicyclo, Functional, Chains, Rings, Atoms, Locks) + Multi-Select & Structural Actions */}
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar max-w-full">
                         {(
                           [
-                            ['functional', 'Functional (10)'],
-                            ['chain', 'Chains (7)'],
-                            ['ring', 'Rings (6)'],
-                            ['atom', 'Atoms (10)'],
+                            ['bicyclo', `Bicyclo (${pieceCounts.bicyclo})`],
+                            ['functional', `Functional (${pieceCounts.functional})`],
+                            ['chain', `Chains (${pieceCounts.chain})`],
+                            ['ring', `Rings (${pieceCounts.ring})`],
+                            ['atom', `Atoms (${pieceCounts.atom})`],
                           ] as const
                         ).map(([cat, label]) => {
                           const active = !builderShowLocks && pieceCategory === cat;
@@ -1592,6 +2073,7 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                             <button
                               key={cat}
                               type="button"
+                              data-testid={`builder-cat-${cat}`}
                               onClick={() => {
                                 setBuilderShowLocks(false);
                                 setPieceCategory(cat);
@@ -1626,9 +2108,27 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                         </button>
                       </div>
 
-                      {/* Bond Order, Stereo & Structural Edit Actions */}
-                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                        <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-white/5 border border-white/10">
+                      {/* Multi-Select, Bond Order, Stereo & Structural Tools */}
+                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full">
+                        <button
+                          type="button"
+                          data-testid="builder-multi-select-toggle"
+                          aria-pressed={multiSelectMode}
+                          onClick={() => setMultiSelectMode((v) => !v)}
+                          title="Toggle Multi-Select Mode (or Shift+Click atoms in 3D)"
+                          className={`h-7 px-2.5 rounded-lg text-[11px] font-bold border flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                            multiSelectMode || effectiveSelectedIds.length >= 2
+                              ? 'bg-[#7C5CFF]/28 border-[#C084FC] text-[#E9D5FF]'
+                              : 'bg-white/6 border-white/10 text-[#CBD5E1] hover:text-white'
+                          }`}
+                        >
+                          <CheckSquare className="w-3 h-3 shrink-0" />
+                          <span>
+                            Multi-Select{effectiveSelectedIds.length > 0 ? ` (${effectiveSelectedIds.length})` : ''}
+                          </span>
+                        </button>
+
+                        <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-white/5 border border-white/10 shrink-0">
                           {([1, 2, 3] as const).map((ord) => (
                             <button
                               key={ord}
@@ -1645,7 +2145,7 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                           ))}
                         </div>
 
-                        <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-white/5 border border-white/10">
+                        <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-white/5 border border-white/10 shrink-0">
                           {(
                             [
                               ['NONE', 'Plain'],
@@ -1672,7 +2172,7 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                           type="button"
                           onClick={handleInvertStereo}
                           disabled={selectedAtomId === null && localStereo.chiralCenters.length === 0}
-                          className="h-7 px-2.5 rounded-lg bg-white/6 hover:bg-white/12 text-[11px] font-semibold text-[#CBD5E1] disabled:opacity-35 whitespace-nowrap cursor-pointer"
+                          className="h-7 px-2 rounded-lg bg-white/6 hover:bg-white/12 text-[11px] font-semibold text-[#CBD5E1] disabled:opacity-35 whitespace-nowrap shrink-0 cursor-pointer"
                         >
                           Invert R/S
                         </button>
@@ -1680,23 +2180,32 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                           type="button"
                           onClick={handleCycleBond}
                           disabled={selectedAtomId === null}
-                          className="h-7 px-2.5 rounded-lg bg-white/6 hover:bg-white/12 text-[11px] font-semibold text-[#CBD5E1] disabled:opacity-35 whitespace-nowrap cursor-pointer"
+                          className="h-7 px-2 rounded-lg bg-white/6 hover:bg-white/12 text-[11px] font-semibold text-[#CBD5E1] disabled:opacity-35 whitespace-nowrap shrink-0 cursor-pointer"
                         >
                           Cycle Bond
                         </button>
                         <button
                           type="button"
+                          data-testid="builder-delete-selected-btn"
                           onClick={handleDeleteSelected}
-                          disabled={selectedAtomId === null}
-                          aria-label="Delete selected atom"
-                          className="h-7 px-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 disabled:opacity-35 cursor-pointer"
+                          disabled={
+                            effectiveSelectedIds.length === 0 ||
+                            effectiveSelectedIds.length >= displayMolecule.atoms.length
+                          }
+                          aria-label={`Delete selected atoms (${effectiveSelectedIds.length})`}
+                          className="h-7 px-2.5 rounded-lg bg-rose-500/18 hover:bg-rose-500/30 text-rose-300 text-[11px] font-semibold flex items-center gap-1 disabled:opacity-35 whitespace-nowrap shrink-0 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
+                          <span>
+                            {effectiveSelectedIds.length > 1
+                              ? `Delete (${effectiveSelectedIds.length})`
+                              : 'Delete'}
+                          </span>
                         </button>
                         <button
                           type="button"
                           onClick={handleClearCore}
-                          className="h-7 px-2.5 rounded-lg bg-white/6 hover:bg-white/12 text-[11px] font-semibold text-[#CBD5E1] flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                          className="h-7 px-2.5 rounded-lg bg-white/6 hover:bg-white/12 text-[11px] font-semibold text-[#CBD5E1] flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                         >
                           <Plus className="w-3 h-3" />
                           <span>New Core</span>
@@ -1704,20 +2213,170 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                       </div>
                     </div>
 
+                    {/* Row 2: Batch Selection Helpers, Element Swapper, Cap H & 2-Atom Bicyclo Bridging Strip */}
+                    {!builderShowLocks && (
+                      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                        <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[#11182E] border border-white/10 shrink-0">
+                          <button
+                            type="button"
+                            data-testid="builder-select-heavy-btn"
+                            aria-label="Select all heavy atoms"
+                            onClick={() => handleSelectSubset('heavy')}
+                            className="h-6 px-1.5 sm:px-2 rounded-md text-[10px] font-semibold text-[#CBD5E1] hover:bg-white/10 hover:text-white whitespace-nowrap cursor-pointer"
+                          >
+                            Heavy
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="builder-select-h-btn"
+                            aria-label="Select all hydrogen atoms"
+                            onClick={() => handleSelectSubset('hydrogens')}
+                            className="h-6 px-1.5 sm:px-2 rounded-md text-[10px] font-semibold text-[#CBD5E1] hover:bg-white/10 hover:text-white whitespace-nowrap cursor-pointer"
+                          >
+                            All H
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="builder-invert-sel-btn"
+                            aria-label="Invert atom selection"
+                            onClick={() => handleSelectSubset('invert')}
+                            className="h-6 px-1.5 sm:px-2 rounded-md text-[10px] font-semibold text-[#CBD5E1] hover:bg-white/10 hover:text-white whitespace-nowrap cursor-pointer"
+                          >
+                            Invert
+                          </button>
+                          {effectiveSelectedIds.length > 0 && (
+                            <button
+                              type="button"
+                              data-testid="builder-clear-sel-btn"
+                              aria-label="Clear atom selection"
+                              onClick={() => handleSelectSubset('clear')}
+                              className="h-6 px-1.5 sm:px-2 rounded-md text-[10px] font-semibold text-rose-300 hover:bg-rose-500/20 whitespace-nowrap cursor-pointer"
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
+
+                        <select
+                          aria-label="Swap element on selected atoms"
+                          data-testid="builder-swap-element-select"
+                          disabled={effectiveSelectedIds.length === 0}
+                          value={swapElementValue}
+                          onChange={(e) => {
+                            const el = e.target.value;
+                            if (el) {
+                              handleReplaceSelectedElements(el);
+                              setSwapElementValue('');
+                            }
+                          }}
+                          className="h-7 px-1.5 sm:px-2 rounded-lg bg-[#11182E] border border-white/10 text-[11px] font-semibold text-[#CBD5E1] disabled:opacity-40 shrink-0 cursor-pointer"
+                        >
+                          <option value="">
+                            {effectiveSelectedIds.length > 0
+                              ? `Swap (${effectiveSelectedIds.length}) →`
+                              : 'Swap El'}
+                          </option>
+                          {['C', 'N', 'O', 'S', 'P', 'B', 'Si', 'Se', 'F', 'Cl', 'Br', 'I', 'D', 'H'].map((el) => (
+                            <option key={el} value={el}>
+                              → {el}
+                            </option>
+                          ))}
+                        </select>
+
+                        <button
+                          type="button"
+                          data-testid="builder-cap-h-btn"
+                          onClick={handleCapHydrogens}
+                          title="Fill open valences with 3D Hydrogens"
+                          className="h-7 px-2 rounded-lg bg-white/6 hover:bg-white/12 border border-white/10 text-[11px] font-semibold text-[#CBD5E1] whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          Cap H
+                        </button>
+
+                        <div
+                          className={`inline-flex items-center gap-1 p-0.5 rounded-lg border shrink-0 transition-colors ${
+                            effectiveSelectedIds.length >= 2
+                              ? 'bg-[#7C5CFF]/18 border-[#A78BFA]/55'
+                              : 'bg-white/4 border-white/10 opacity-65'
+                          }`}
+                        >
+                          <span className="px-1.5 text-[10px] font-bold text-[#C4B5FD] flex items-center gap-1 whitespace-nowrap">
+                            <Link2 className="w-3 h-3" />
+                            <span>2-Atom Bridge / Fuse:</span>
+                          </span>
+                          {(
+                            [
+                              ['benzo-fuse', '+Benzo [C₄H₄]'],
+                              ['ch2x4-bridge', '+C₄H₈ [6-Ring]'],
+                              ['ch2x3-bridge', '+C₃H₆ [5-Ring]'],
+                              ['bond', 'Direct Bond'],
+                              ['ch2-bridge', '+CH₂ [2.2.1]'],
+                              ['ch2ch2-bridge', '+C₂H₄ [2.2.2]'],
+                              ['chch-bridge', '+CH=CH'],
+                              ['o-bridge', '+O Bridge'],
+                              ['nh-bridge', '+NH Bridge'],
+                            ] as const
+                          ).map(([mode, lbl]) => (
+                            <button
+                              key={mode}
+                              type="button"
+                              data-testid={`bridge-btn-${mode}`}
+                              disabled={effectiveSelectedIds.length < 2}
+                              onClick={() => handleBridgeSelectedAtoms(mode)}
+                              className="h-6 px-2 rounded-md bg-[#11182E] hover:bg-[#7C5CFF] text-[10px] font-semibold text-[#E2E8F0] hover:text-white disabled:opacity-40 whitespace-nowrap cursor-pointer transition-colors"
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     {!builderShowLocks ? (
-                      /* Horizontal Scrollable 33-Piece Tray (Click to Snap or Drag to 3D Atom) */
+                      /* Horizontal Scrollable Expanded Piece Tray + Bicyclo Starter Cores */
                       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                        {pieceCategory === 'bicyclo' &&
+                          BICYCLO_CORE_PRESETS.map((core) => {
+                            const activeCore = displayMolecule.id === core.id;
+                            return (
+                              <button
+                                key={core.id}
+                                type="button"
+                                data-testid={`load-bicyclo-core-${core.id}`}
+                                onClick={() => onChangeMolecule({ ...core }, true)}
+                                title={`Load full ${core.commonName} (${core.formula}) onto 3D stage`}
+                                className={`px-2.5 py-1.5 rounded-lg border flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                                  activeCore
+                                    ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                                    : 'bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/35 text-emerald-300'
+                                }`}
+                              >
+                                <span className="text-[10px] font-bold uppercase tracking-wide text-emerald-400">
+                                  Core
+                                </span>
+                                <span className="font-mono-tabular text-xs font-bold">
+                                  {core.commonName.split(' (')[0]}
+                                </span>
+                              </button>
+                            );
+                          })}
+
                         {filteredPieces.map((piece) => (
                           <button
                             key={piece.id}
                             type="button"
+                            data-testid={`builder-piece-${piece.id}`}
                             draggable
                             onDragStart={(e) => {
                               e.dataTransfer.setData('text/stereolab-piece', piece.id);
                               e.dataTransfer.effectAllowed = 'copy';
                             }}
                             onClick={() => handleAttachPiece(piece.id)}
-                            title={`Click or drag ${piece.name} (${piece.label}) onto an atom`}
+                            title={
+                              effectiveSelectedIds.length > 1
+                                ? `Batch attach ${piece.name} onto ${effectiveSelectedIds.length} selected atoms`
+                                : `Click or drag ${piece.name} (${piece.label}) onto an atom`
+                            }
                             className="px-2.5 py-1.5 rounded-lg bg-[#11182E] hover:bg-[#192344] border border-white/10 hover:border-[#38BDF8] flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-grab active:cursor-grabbing"
                           >
                             <span className="font-mono-tabular text-xs font-bold text-[#38BDF8]">
@@ -2146,6 +2805,119 @@ export const LabWorkspace: React.FC<LabWorkspaceProps> = ({
                         {aiAnalysis
                           ? aiAnalysis.chiralCenters.length
                           : localStereo.chiralCenters.length}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* POS, COS, AOS & Chirality Diagnostics Card */}
+                  <div
+                    data-testid="inspector-symmetry-card"
+                    className="p-3 rounded-2xl bg-[var(--bg-surface-muted)] border border-[var(--border-hairline)] space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-display text-xs font-bold text-[var(--text-primary)]">
+                        Symmetry (POS · COS · AOS)
+                      </h3>
+                      <button
+                        type="button"
+                        data-testid="inspector-toggle-symmetry-btn"
+                        onClick={handleToggleSymmetry}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold border cursor-pointer transition-colors ${
+                          showSymmetry
+                            ? 'bg-teal-500/18 border-teal-500/50 text-teal-600 dark:text-[#5EEAD4]'
+                            : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {showSymmetry ? '3D Overlay On' : 'Show in 3D'}
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <div
+                        className={`p-2 rounded-xl border ${
+                          symmetryReport.hasPos
+                            ? 'bg-teal-500/12 border-teal-500/40'
+                            : 'bg-[var(--bg-surface)] border-[var(--border-hairline)]'
+                        }`}
+                      >
+                        <p className="text-[10px] font-bold text-[var(--text-muted)]">POS (σ)</p>
+                        <p
+                          className={`font-mono-tabular text-xs font-bold mt-0.5 ${
+                            symmetryReport.hasPos
+                              ? 'text-teal-600 dark:text-[#5EEAD4]'
+                              : 'text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {symmetryReport.hasPos ? `${symmetryReport.posCount} Plane${symmetryReport.posCount > 1 ? 's' : ''}` : 'Absent'}
+                        </p>
+                      </div>
+
+                      <div
+                        className={`p-2 rounded-xl border ${
+                          symmetryReport.hasCos
+                            ? 'bg-amber-500/12 border-amber-500/40'
+                            : 'bg-[var(--bg-surface)] border-[var(--border-hairline)]'
+                        }`}
+                      >
+                        <p className="text-[10px] font-bold text-[var(--text-muted)]">COS (i)</p>
+                        <p
+                          className={`font-mono-tabular text-xs font-bold mt-0.5 ${
+                            symmetryReport.hasCos
+                              ? 'text-amber-600 dark:text-[#FDE68A]'
+                              : 'text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {symmetryReport.hasCos ? 'Present (i)' : 'Absent'}
+                        </p>
+                      </div>
+
+                      <div
+                        className={`p-2 rounded-xl border ${
+                          symmetryReport.hasAos
+                            ? 'bg-fuchsia-500/12 border-fuchsia-500/40'
+                            : 'bg-[var(--bg-surface)] border-[var(--border-hairline)]'
+                        }`}
+                      >
+                        <p className="text-[10px] font-bold text-[var(--text-muted)]">AOS (Sₙ)</p>
+                        <p
+                          className={`font-mono-tabular text-xs font-bold mt-0.5 ${
+                            symmetryReport.hasAos
+                              ? 'text-fuchsia-600 dark:text-[#F5D0FE]'
+                              : 'text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {symmetryReport.hasAos
+                            ? symmetryReport.aosAxes.map((a) => a.label.split(' ')[0]).join(', ')
+                            : 'Absent'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div
+                      className={`p-2 rounded-xl border flex flex-col gap-0.5 ${
+                        symmetryReport.isChiral
+                          ? 'bg-emerald-500/12 border-emerald-500/40'
+                          : 'bg-[var(--bg-surface)] border-[var(--border-hairline)]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`text-xs font-bold ${
+                            symmetryReport.isChiral
+                              ? 'text-emerald-600 dark:text-[#34D399]'
+                              : 'text-[var(--accent-primary)]'
+                          }`}
+                        >
+                          {symmetryReport.classification}
+                        </span>
+                        {symmetryReport.properAxes.length > 0 && (
+                          <span className="font-mono-tabular text-[10px] font-semibold text-[var(--text-muted)]">
+                            Axes: {symmetryReport.properAxes.map((a) => a.label).join(', ')}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
+                        {symmetryReport.chiralityReason}
                       </p>
                     </div>
                   </div>

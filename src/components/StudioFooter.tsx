@@ -16,7 +16,10 @@ import {
   TermsAndIntegrationsModal,
   type LegalModalTab,
 } from './TermsAndIntegrationsModal';
-import { readOnboardingSession } from '../services/onboardingGate';
+import {
+  APP_VERSION,
+  readOnboardingSession,
+} from '../services/onboardingGate';
 
 interface StudioFooterProps {
   onNavigate?: (module: AppModule) => void;
@@ -74,7 +77,10 @@ export const StudioFooter: React.FC<StudioFooterProps> = ({
               <BrandLogo size="sm" />
               <div className="min-w-0">
                 <p className="font-editorial text-base font-semibold text-[var(--text-primary)] leading-tight">
-                  StereoLab 3D
+                  StereoLab 3D{' '}
+                  <span className="font-mono-tabular text-[11px] font-semibold text-[var(--text-muted)]">
+                    {APP_VERSION}
+                  </span>
                 </p>
                 <p className="text-[11px] text-[var(--text-muted)]">
                   Class 11 &amp; 12 JEE Organic · Inorganic · Physical Chemistry
@@ -339,7 +345,7 @@ export const StudioFooter: React.FC<StudioFooterProps> = ({
         {/* Bottom Quiet Legal & Attribution Bar */}
         <div className="pt-4 border-t border-[var(--border-hairline)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
           <p>
-            © {new Date().getFullYear()} StereoLab 3D · Built for JEE Mains &amp; Advanced Class 11 &amp; 12 scholars.
+            © {new Date().getFullYear()} StereoLab 3D {APP_VERSION} · Built for JEE Mains &amp; Advanced Class 11 &amp; 12 scholars.
           </p>
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <span>100% Local-First Vault</span>

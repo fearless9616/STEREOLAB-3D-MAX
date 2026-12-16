@@ -19,6 +19,7 @@ import {
 } from '../chemistry/renderPipeline3D';
 import { analyzeMolecularEffects3D } from '../chemistry/molecularEffects3D';
 import { analyzeMoleculeVsepr3D } from '../chemistry/vsepr3D';
+import { analyzeMoleculeSymmetry3D } from '../chemistry/symmetry3D';
 import { triggerSensoryFeedback } from '../services/sensoryFeedback';
 
 export interface SelectedBondInfo {
@@ -55,11 +56,18 @@ export interface GhostOverlayConfig {
   showMirrorPlane?: boolean;
 }
 
+export interface PointerSelectModifiers {
+  shiftKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+}
+
 export interface MolecularViewport3DProps {
   molecule: Molecule3D;
   renderStyle?: MolecularRenderStyle;
   selectedAtomId?: number | null;
-  onSelectAtom?: (atomId: number | null) => void;
+  selectedAtomIds?: number[];
+  onSelectAtom?: (atomId: number | null, modifiers?: PointerSelectModifiers) => void;
   onSelectBond?: (bond: SelectedBondInfo | null) => void;
   onDropBuilderPiece?: (pieceId: string, targetAtomId: number | null) => void;
   viewPlane?: ViewPlanePreset;
@@ -288,7 +296,10 @@ interface ProjectedLabel {
     | 'LOCK'
     | 'VSEPR_LP'
     | 'VSEPR_LPLP'
-    | 'VSEPR_LPBP';
+    | 'VSEPR_LPBP'
+    | 'SYM_POS'
+    | 'SYM_COS'
+    | 'SYM_AOS';
   element?: string;
   x: number;
   y: number;
@@ -298,6 +309,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
   molecule,
   renderStyle = 'ball-and-stick',
   selectedAtomId = null,
+  selectedAtomIds,
   onSelectAtom,
   onSelectBond,
   onDropBuilderPiece,
@@ -342,6 +354,11 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     };
   }, [showVsepr, mirrorOverlay?.enabled, ghostOverlay, renderStyle, molecule, selectedAtomId]);
 
+  const symmetrySummaryReport = React.useMemo(
+    () => analyzeMoleculeSymmetry3D(molecule),
+    [molecule],
+  );
+
   const callbacksRef = useRef({
     onSelectAtom,
     onSelectBond,
@@ -361,6 +378,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     molecule,
     renderStyle,
     selectedAtomId,
+    selectedAtomIds,
     showOrbitals,
     orbitalMode,
     showHybridPlanes,
@@ -377,11 +395,13 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     mirrorCameraX,
     arConfig,
     compact,
+    symmetrySummaryReport,
   });
   propsRef.current = {
     molecule,
     renderStyle,
     selectedAtomId,
+    selectedAtomIds,
     showOrbitals,
     orbitalMode,
     showHybridPlanes,
@@ -398,6 +418,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     mirrorCameraX,
     arConfig,
     compact,
+    symmetrySummaryReport,
   };
 
   const engineRef = useRef<{
@@ -1331,6 +1352,64 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
         }
       }
 
+      // 3D Symmetry Elements Projected Labels (POS σ, COS i, AOS S_n)
+      if (propsRef.current.showSymmetry && !mOv?.enabled && !gOv) {
+        const symRep = propsRef.current.symmetrySummaryReport;
+        if (symRep.cosCenter) {
+          projectAtomPos(
+            symRep.cosCenter.center[0],
+            symRep.cosCenter.center[1] + 0.34,
+            symRep.cosCenter.center[2],
+          );
+          if (_proj.z < 1) {
+            labels.push({
+              id: 'sym-cos-i',
+              text: 'COS (i)',
+              kind: 'SYM_COS',
+              x: ((_proj.x + 1) / 2) * w,
+              y: ((-_proj.y + 1) / 2) * h,
+            });
+          }
+        }
+        if (symRep.posPlanes.length > 0) {
+          const sp = symRep.posPlanes[0];
+          const nVec = new THREE.Vector3(sp.normal[0], sp.normal[1], sp.normal[2]).normalize();
+          const upRef = Math.abs(nVec.y) < 0.85 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+          const inPlane = new THREE.Vector3().crossVectors(nVec, upRef).normalize();
+          projectAtomPos(
+            sp.center[0] + inPlane.x * 2.25,
+            sp.center[1] + inPlane.y * 2.25 + 0.2,
+            sp.center[2] + inPlane.z * 2.25,
+          );
+          if (_proj.z < 1) {
+            labels.push({
+              id: 'sym-pos-0',
+              text: `POS (${sp.label.split(' ')[0]})`,
+              kind: 'SYM_POS',
+              x: ((_proj.x + 1) / 2) * w,
+              y: ((-_proj.y + 1) / 2) * h,
+            });
+          }
+        }
+        if (symRep.aosAxes.length > 0) {
+          const ax = symRep.aosAxes[0];
+          projectAtomPos(
+            ax.origin[0] + ax.direction[0] * 2.35,
+            ax.origin[1] + ax.direction[1] * 2.35,
+            ax.origin[2] + ax.direction[2] * 2.35,
+          );
+          if (_proj.z < 1) {
+            labels.push({
+              id: 'sym-aos-0',
+              text: `AOS (${ax.label.split(' ')[0]})`,
+              kind: 'SYM_AOS',
+              x: ((_proj.x + 1) / 2) * w,
+              y: ((-_proj.y + 1) / 2) * h,
+            });
+          }
+        }
+      }
+
       // Pool and reuse DOM nodes with GPU-composited translate3d transforms (zero innerHTML churn / layout reflow)
       while (overlay.children.length > labels.length) {
         overlay.removeChild(overlay.lastElementChild!);
@@ -1399,6 +1478,15 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
             } else if (lbl.kind === 'VSEPR_LPBP') {
               el.className =
                 'px-1.5 py-0.5 rounded-md bg-[#082F49]/94 border border-[#22D3EE] text-[#A5F3FC] font-mono text-[10px] font-bold leading-none whitespace-nowrap';
+            } else if (lbl.kind === 'SYM_POS') {
+              el.className =
+                'px-1.5 py-0.5 rounded-md bg-[#042F2E]/94 border border-[#2DD4BF] text-[#99F6E4] font-mono text-[10px] font-bold leading-none whitespace-nowrap shadow-sm';
+            } else if (lbl.kind === 'SYM_COS') {
+              el.className =
+                'px-1.5 py-0.5 rounded-md bg-[#451A03]/95 border border-[#FBBF24] text-[#FDE68A] font-mono text-[10px] font-bold leading-none whitespace-nowrap shadow-sm';
+            } else if (lbl.kind === 'SYM_AOS') {
+              el.className =
+                'px-1.5 py-0.5 rounded-md bg-[#4A044E]/94 border border-[#E879F9] text-[#F5D0FE] font-mono text-[10px] font-bold leading-none whitespace-nowrap shadow-sm';
             } else {
               el.className =
                 'w-4.5 h-4.5 rounded-full bg-[#0F172A]/95 border border-[#38BDF8] text-[#F8FAFC] font-mono text-[9.5px] font-bold flex items-center justify-center leading-none';
@@ -1530,6 +1618,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
         isMirrorClone?: boolean;
         xOffset?: number;
         selectedId?: number | null;
+        selectedIds?: number[];
         showOrbitals: boolean;
         orbitalMode?: ArOrbitalMode;
         arBoostHybrid?: boolean;
@@ -1634,17 +1723,34 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
               ? (baseRadius * 2.55) / 0.44
               : baseRadius / 0.44;
 
-          if (!opts.isMirrorClone && opts.selectedId === atom.id) {
+          const selectedSet = new Set<number>(
+            opts.selectedIds && opts.selectedIds.length > 0
+              ? opts.selectedIds
+              : opts.selectedId !== null && opts.selectedId !== undefined
+                ? [opts.selectedId]
+                : [],
+          );
+          if (!opts.isMirrorClone && selectedSet.has(atom.id)) {
+            const isPrimary = opts.selectedId === atom.id || selectedSet.size === 1;
             const haloMat = new THREE.MeshBasicMaterial({
-              color: 0x38bdf8,
+              color: isPrimary ? 0x38bdf8 : 0xc084fc,
               transparent: true,
-              opacity: 0.95,
+              opacity: 0.96,
             });
             const halo = new THREE.Mesh(haloRingGeo, haloMat);
             halo.position.set(atom.x, atom.y, atom.z);
             halo.scale.setScalar(haloScale);
             halo.lookAt(camera.position);
             subGroup.add(halo);
+
+            // Second crisp tilted ring for multi-select visibility from any orbit angle
+            if (selectedSet.size > 1) {
+              const orbitRing = new THREE.Mesh(haloRingGeo, haloMat);
+              orbitRing.position.set(atom.x, atom.y, atom.z);
+              orbitRing.scale.setScalar(haloScale * 1.12);
+              orbitRing.rotation.x = Math.PI / 2;
+              subGroup.add(orbitRing);
+            }
           }
 
           if (!opts.isMirrorClone && opts.rulerIds.includes(atom.id)) {
@@ -2795,34 +2901,27 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
         }
       }
 
-      // 4. Symmetry Mirror Plane (sigma) Layer — only render when the molecule
-      // actually possesses internal plane(s) of symmetry (never on chiral molecules).
-      if (
-        opts.showSymmetry &&
-        !opts.isMirrorClone &&
-        mol.symmetryPlanes &&
-        mol.symmetryPlanes.length > 0
-      ) {
-        const planes = mol.symmetryPlanes;
+      // 4. Symmetry Layer: Auto-detected POS (σ planes), COS (i center), and AOS (S_n improper axes)
+      if (opts.showSymmetry && !opts.isMirrorClone) {
+        const symRep = propsRef.current.symmetrySummaryReport;
 
-        for (const sp of planes) {
+        // 4a. POS (Plane(s) of Symmetry σ — Teal translucent mirror planes, max 3 for clarity)
+        const posPlanes = symRep.posPlanes.slice(0, 3);
+        for (let pIdx = 0; pIdx < posPlanes.length; pIdx++) {
+          const sp = posPlanes[pIdx];
           const planeGeo = new THREE.PlaneGeometry(5.6, 5.6);
           const planeMat = new THREE.MeshPhysicalMaterial({
             color: 0x2dd4bf,
             emissive: 0x14b8a6,
             emissiveIntensity: 0.25,
             transparent: true,
-            opacity: 0.15,
+            opacity: pIdx === 0 ? 0.16 : 0.08,
             side: THREE.DoubleSide,
             depthWrite: false,
           });
           const planeMesh = new THREE.Mesh(planeGeo, planeMat);
           planeMesh.position.set(sp.center[0], sp.center[1], sp.center[2]);
-          const normal = new THREE.Vector3(
-            sp.normal[0],
-            sp.normal[1],
-            sp.normal[2],
-          ).normalize();
+          const normal = new THREE.Vector3(sp.normal[0], sp.normal[1], sp.normal[2]).normalize();
           planeMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
           planeMesh.renderOrder = 4;
 
@@ -2832,11 +2931,124 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
             new THREE.LineBasicMaterial({
               color: 0x2dd4bf,
               transparent: true,
-              opacity: 0.72,
+              opacity: pIdx === 0 ? 0.78 : 0.42,
             }),
           );
           planeMesh.add(edgeLine);
           subGroup.add(planeMesh);
+        }
+
+        // 4b. COS (Center of Symmetry / Inversion i — Glowing golden-amber core + antipodal inversion rays)
+        if (symRep.cosCenter) {
+          const [ix, iy, iz] = symRep.cosCenter.center;
+          const cosGeo = new THREE.SphereGeometry(0.24, 24, 18);
+          const cosMat = new THREE.MeshPhysicalMaterial({
+            color: 0xfbbf24,
+            emissive: 0xf59e0b,
+            emissiveIntensity: 0.85,
+            roughness: 0.15,
+            metalness: 0.2,
+            transparent: true,
+            opacity: 0.92,
+          });
+          const cosSphere = new THREE.Mesh(cosGeo, cosMat);
+          cosSphere.position.set(ix, iy, iz);
+          cosSphere.renderOrder = 9;
+          subGroup.add(cosSphere);
+
+          const haloGeo = new THREE.TorusGeometry(0.42, 0.025, 12, 36);
+          const haloMat = new THREE.MeshBasicMaterial({
+            color: 0xfde68a,
+            transparent: true,
+            opacity: 0.78,
+          });
+          const halo = new THREE.Mesh(haloGeo, haloMat);
+          halo.position.set(ix, iy, iz);
+          halo.renderOrder = 9;
+          subGroup.add(halo);
+
+          // Antipodal inversion vector line passing through i from farthest heavy atom a -> (2c - a)
+          const heavyOuter = mol.atoms
+            .filter((a) => a.element !== 'H')
+            .sort(
+              (a, b) =>
+                Math.hypot(b.x - ix, b.y - iy, b.z - iz) -
+                Math.hypot(a.x - ix, a.y - iy, a.z - iz),
+            )[0];
+          if (heavyOuter) {
+            const pA = new THREE.Vector3(heavyOuter.x, heavyOuter.y, heavyOuter.z);
+            const pOpp = new THREE.Vector3(2 * ix - heavyOuter.x, 2 * iy - heavyOuter.y, 2 * iz - heavyOuter.z);
+            const invLineGeo = new THREE.BufferGeometry().setFromPoints([pA, pOpp]);
+            const invLineMat = new THREE.LineDashedMaterial({
+              color: 0xfbbf24,
+              dashSize: 0.18,
+              gapSize: 0.12,
+              transparent: true,
+              opacity: 0.82,
+            });
+            const invLine = new THREE.Line(invLineGeo, invLineMat);
+            invLine.computeLineDistances();
+            invLine.renderOrder = 8;
+            subGroup.add(invLine);
+          }
+        }
+
+        // 4c. AOS (Alternating / Improper Axis S_n — Magenta-violet rod + perpendicular reflection halo)
+        for (const ax of symRep.aosAxes.slice(0, 2)) {
+          const dir = new THREE.Vector3(ax.direction[0], ax.direction[1], ax.direction[2]).normalize();
+          const axisLen = 4.6;
+          const rodGeo = new THREE.CylinderGeometry(0.036, 0.036, axisLen, 14);
+          const rodMat = new THREE.MeshPhysicalMaterial({
+            color: 0xe879f9,
+            emissive: 0xc026d3,
+            emissiveIntensity: 0.65,
+            roughness: 0.25,
+            transparent: true,
+            opacity: 0.9,
+          });
+          const rodMesh = new THREE.Mesh(rodGeo, rodMat);
+          rodMesh.position.set(ax.origin[0], ax.origin[1], ax.origin[2]);
+          rodMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+          rodMesh.renderOrder = 8;
+          subGroup.add(rodMesh);
+
+          // End caps showing axis direction
+          for (const sign of [1, -1] as const) {
+            const capGeo = new THREE.ConeGeometry(0.11, 0.28, 16);
+            const capMat = new THREE.MeshPhysicalMaterial({
+              color: 0xf0abfc,
+              emissive: 0xd946ef,
+              emissiveIntensity: 0.7,
+              roughness: 0.2,
+            });
+            const cap = new THREE.Mesh(capGeo, capMat);
+            cap.position.set(
+              ax.origin[0] + dir.x * (axisLen * 0.5) * sign,
+              ax.origin[1] + dir.y * (axisLen * 0.5) * sign,
+              ax.origin[2] + dir.z * (axisLen * 0.5) * sign,
+            );
+            cap.quaternion.setFromUnitVectors(
+              new THREE.Vector3(0, 1, 0),
+              sign === 1 ? dir : dir.clone().negate(),
+            );
+            cap.renderOrder = 8;
+            subGroup.add(cap);
+          }
+
+          // Perpendicular reflection disc halo indicating S_n = C_n followed by sigma_perp
+          const ringGeo = new THREE.RingGeometry(1.78, 1.84, 48);
+          const ringMat = new THREE.MeshBasicMaterial({
+            color: 0xe879f9,
+            transparent: true,
+            opacity: 0.6,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          });
+          const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+          ringMesh.position.set(ax.origin[0], ax.origin[1], ax.origin[2]);
+          ringMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+          ringMesh.renderOrder = 5;
+          subGroup.add(ringMesh);
         }
       }
 
@@ -2998,6 +3210,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
         molecule: mol,
         renderStyle: style,
         selectedAtomId: selId,
+        selectedAtomIds: selIds,
         showOrbitals: orb,
         showHybridPlanes: hybPlanes,
         showChiral: chi,
@@ -3140,6 +3353,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
         buildMoleculeMeshes(moleculeGroup, mol, {
           renderStyle: style,
           selectedId: selId,
+          selectedIds: selIds,
           showOrbitals: orb,
           orbitalMode: ar?.enabled ? ar.orbitalMode : propsRef.current.orbitalMode,
           arBoostHybrid: Boolean(ar?.enabled),
@@ -3307,7 +3521,11 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
         if (typeof hitId === 'number') {
           triggerSensoryFeedback('atomSelect', { element: hitElement });
           callbacksRef.current.onSelectBond?.(null);
-          callbacksRef.current.onSelectAtom?.(hitId);
+          callbacksRef.current.onSelectAtom?.(hitId, {
+            shiftKey: e.shiftKey,
+            ctrlKey: e.ctrlKey,
+            metaKey: e.metaKey,
+          });
         }
         return;
       }
@@ -3385,7 +3603,11 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
       }
 
       callbacksRef.current.onSelectBond?.(null);
-      callbacksRef.current.onSelectAtom?.(null);
+      callbacksRef.current.onSelectAtom?.(null, {
+        shiftKey: e.shiftKey,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+      });
     };
 
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
@@ -3496,6 +3718,7 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     molecule,
     renderStyle,
     selectedAtomId,
+    selectedAtomIds,
     showOrbitals,
     orbitalMode,
     showHybridPlanes,
@@ -3595,12 +3818,21 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
     onDropBuilderPiece(pieceId, targetAtomId);
   };
 
+  const resolvedSelectedIds =
+    selectedAtomIds && selectedAtomIds.length > 0
+      ? selectedAtomIds
+      : selectedAtomId !== null && selectedAtomId !== undefined
+        ? [selectedAtomId]
+        : [];
+
   return (
     <div
       ref={containerRef}
       data-testid={testId}
       data-molecule-id={molecule.id}
       data-atom-count={molecule.atoms.length}
+      data-selected-count={resolvedSelectedIds.length}
+      data-selected-ids={resolvedSelectedIds.join(',')}
       data-view-plane={viewPlane}
       data-render-style={renderStyle}
       data-instanced="true"
@@ -3608,6 +3840,10 @@ export const MolecularViewport3D: React.FC<MolecularViewport3DProps> = ({
       data-ar-mode={arConfig?.enabled ? 'true' : 'false'}
       data-vsepr-active={vseprSummaryCounts.active ? 'true' : 'false'}
       data-lone-pair-count={String(vseprSummaryCounts.lonePairCount)}
+      data-symmetry-chiral={symmetrySummaryReport.isChiral ? 'true' : 'false'}
+      data-symmetry-pos={symmetrySummaryReport.hasPos ? 'true' : 'false'}
+      data-symmetry-cos={symmetrySummaryReport.hasCos ? 'true' : 'false'}
+      data-symmetry-aos={symmetrySummaryReport.hasAos ? 'true' : 'false'}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}

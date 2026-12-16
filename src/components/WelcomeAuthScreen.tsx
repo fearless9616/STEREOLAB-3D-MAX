@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { StudioThemeId, StudioThemePalette } from '../theme/studioThemes';
 import {
+  APP_VERSION,
   STEREOLAB_FEATURE_MODULES,
   STEREOLAB_INTEGRATIONS,
   STUDY_TRACKS,
@@ -198,6 +199,9 @@ export const WelcomeAuthScreen: React.FC<WelcomeAuthScreenProps> = ({
               style={{ color: 'var(--accent-secondary)' }}
             >
               3D
+            </span>
+            <span className="ml-1.5 font-mono-tabular text-[11px] font-semibold text-[var(--text-muted)]">
+              {APP_VERSION}
             </span>
           </span>
         </div>

@@ -1230,34 +1230,952 @@ export const BRF5_VSEPR: Molecule3D = makeMolecule({
   ],
 });
 
-// Curated JEE Starter Compounds for the 3D Lab Preset Selector
-export const STARTER_PRESETS: Molecule3D[] = [
-  LACTIC_ACID_R,
-  AMMONIA_VSEPR,
-  WATER_VSEPR,
-  SF4_VSEPR,
-  CLF3_VSEPR,
-  XEF4_VSEPR,
-  BRF5_VSEPR,
-  O_NITROPHENOL,
-  NH3_BF3_ADDUCT,
-  CISPLATIN,
-  DIBORANE,
-  ETHYLENE_GLYCOL_ANTI,
-  ETHYLENE_GLYCOL_GAUCHE,
-  ACETYLACETONE_KETO,
-  ACETYLACETONE_ENOL,
-  CIS_2_BUTENE,
-  TRANS_2_BUTENE,
-  CYCLOHEXANE_BOAT,
-  CYCLOHEXANE_CHAIR,
-  MESO_TARTARIC_ACID,
-  CHLOROBUTANE_R,
-  BENZENE,
-  ETHYNE,
-  DIMETHYLALLENE,
-  ACETONE_ENOL,
+// 16. Bicyclic & Bridged Frameworks (Norbornane, Bicyclo[2.2.2]octane, Bicyclo[1.1.1]pentane, trans-Decalin)
+export const NORBORNANE: Molecule3D = makeMolecule({
+  id: 'norbornane',
+  iupacName: 'bicyclo[2.2.1]heptane',
+  commonName: 'Norbornane (Bicyclo[2.2.1])',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral (Meso σ plane)',
+  description:
+    'Strained bicyclic boat-lock skeleton (Bicyclo[2.2.1]heptane) with bridgehead C1 & C4 incapable of enolization/carbocation planarity (Bredt rule!).',
+  atoms: [
+    [0, 'C', 0, -0.25, -1.14], // C1 bridgehead
+    [1, 'C', -1.32, -0.78, -0.77], // C2
+    [2, 'C', -1.32, -0.78, 0.77], // C3
+    [3, 'C', 0, -0.25, 1.14], // C4 bridgehead
+    [4, 'C', 1.32, -0.78, 0.77], // C5
+    [5, 'C', 1.32, -0.78, -0.77], // C6
+    [6, 'C', 0, 0.84, 0], // C7 apex bridge
+    [7, 'H', 0, -0.25, -2.23],
+    [8, 'H', 0, -0.25, 2.23],
+    [9, 'H', -2.05, -0.1, -1.2],
+    [10, 'H', -1.65, -1.78, -1.05],
+    [11, 'H', -2.05, -0.1, 1.2],
+    [12, 'H', -1.65, -1.78, 1.05],
+    [13, 'H', 2.05, -0.1, 1.2],
+    [14, 'H', 1.65, -1.78, 1.05],
+    [15, 'H', 2.05, -0.1, -1.2],
+    [16, 'H', 1.65, -1.78, -1.05],
+    [17, 'H', -0.89, 1.46, 0],
+    [18, 'H', 0.89, 1.46, 0],
+  ],
+  bonds: [
+    [0, 1, 1], [1, 2, 1], [2, 3, 1], [3, 4, 1], [4, 5, 1], [5, 0, 1],
+    [0, 6, 1], [3, 6, 1],
+    [0, 7, 1], [3, 8, 1],
+    [1, 9, 1], [1, 10, 1],
+    [2, 11, 1], [2, 12, 1],
+    [4, 13, 1], [4, 14, 1],
+    [5, 15, 1], [5, 16, 1],
+    [6, 17, 1], [6, 18, 1],
+  ],
+});
+
+export const BICYCLO_222_OCTANE: Molecule3D = makeMolecule({
+  id: 'bicyclo-222-octane',
+  iupacName: 'bicyclo[2.2.2]octane',
+  commonName: 'Bicyclo[2.2.2]octane',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral (D₃h barrel)',
+  description:
+    'Three symmetric ethano bridges connect bridgehead carbons C1 & C4, locking all 6 bridge CH₂ groups eclipsed or slightly twisted (~D₃).',
+  atoms: [
+    [0, 'C', 0, 0, -1.3], // C1 bridgehead
+    [1, 'C', 0, 0, 1.3], // C4 bridgehead
+    [2, 'C', 1.42, 0, -0.77], // C2
+    [3, 'C', 1.42, 0, 0.77], // C3
+    [4, 'C', -0.71, 1.23, 0.77], // C5
+    [5, 'C', -0.71, 1.23, -0.77], // C6
+    [6, 'C', -0.71, -1.23, -0.77], // C7
+    [7, 'C', -0.71, -1.23, 0.77], // C8
+    [8, 'H', 0, 0, -2.39],
+    [9, 'H', 0, 0, 2.39],
+    [10, 'H', 2.04, 0.89, -1.05],
+    [11, 'H', 2.04, -0.89, -1.05],
+    [12, 'H', 2.04, 0.89, 1.05],
+    [13, 'H', 2.04, -0.89, 1.05],
+    [14, 'H', -0.25, 2.21, 1.05],
+    [15, 'H', -1.79, 1.32, 1.05],
+    [16, 'H', -0.25, 2.21, -1.05],
+    [17, 'H', -1.79, 1.32, -1.05],
+    [18, 'H', -1.79, -1.32, -1.05],
+    [19, 'H', -0.25, -2.21, -1.05],
+    [20, 'H', -1.79, -1.32, 1.05],
+    [21, 'H', -0.25, -2.21, 1.05],
+  ],
+  bonds: [
+    [0, 2, 1], [2, 3, 1], [3, 1, 1],
+    [0, 5, 1], [5, 4, 1], [4, 1, 1],
+    [0, 6, 1], [6, 7, 1], [7, 1, 1],
+    [0, 8, 1], [1, 9, 1],
+    [2, 10, 1], [2, 11, 1],
+    [3, 12, 1], [3, 13, 1],
+    [4, 14, 1], [4, 15, 1],
+    [5, 16, 1], [5, 17, 1],
+    [6, 18, 1], [6, 19, 1],
+    [7, 20, 1], [7, 21, 1],
+  ],
+});
+
+export const BICYCLO_111_PENTANE: Molecule3D = makeMolecule({
+  id: 'bicyclo-111-pentane',
+  iupacName: 'bicyclo[1.1.1]pentane',
+  commonName: 'Bicyclo[1.1.1]pentane (BCP)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral (D₃h cage)',
+  description:
+    'Rigid three-wing strained cage with an ultra-short non-bonded C1···C3 bridgehead separation (1.88 Å); classic JEE angle-strain showcase.',
+  atoms: [
+    [0, 'C', 0, 0, -0.94],
+    [1, 'C', 0, 0, 0.94],
+    [2, 'C', 1.22, 0, 0],
+    [3, 'C', -0.61, 1.057, 0],
+    [4, 'C', -0.61, -1.057, 0],
+    [5, 'H', 0, 0, -2.03],
+    [6, 'H', 0, 0, 2.03],
+    [7, 'H', 1.88, 0.86, 0],
+    [8, 'H', 1.88, -0.86, 0],
+    [9, 'H', -1.68, 1.21, 0],
+    [10, 'H', -0.2, 2.06, 0],
+    [11, 'H', -1.68, -1.21, 0],
+    [12, 'H', -0.2, -2.06, 0],
+  ],
+  bonds: [
+    [0, 2, 1], [2, 1, 1],
+    [0, 3, 1], [3, 1, 1],
+    [0, 4, 1], [4, 1, 1],
+    [0, 5, 1], [1, 6, 1],
+    [2, 7, 1], [2, 8, 1],
+    [3, 9, 1], [3, 10, 1],
+    [4, 11, 1], [4, 12, 1],
+  ],
+});
+
+export const DECALIN_TRANS: Molecule3D = makeMolecule({
+  id: 'trans-decalin',
+  iupacName: '(4aR,8aS)-decahydronaphthalene',
+  commonName: 'trans-Decalin (Bicyclo[4.4.0])',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral (Inversion center i)',
+  description:
+    'Fused double-chair bicyclo[4.4.0]decane locked by trans ring-junction bridgeheads (zero conformational flip, unlike cis-decalin).',
+  atoms: [
+    [0, 'C', 0, 0.24, 0.72], // C4a bridgehead
+    [1, 'C', 0, -0.24, -0.72], // C8a bridgehead
+    [2, 'C', -1.26, -0.24, 1.44], // C4
+    [3, 'C', -2.52, 0.24, 0.72], // C3
+    [4, 'C', -2.52, -0.24, -0.72], // C2
+    [5, 'C', -1.26, 0.24, -1.44], // C1
+    [6, 'C', 1.26, 0.24, -1.44], // C8 (exact -C4)
+    [7, 'C', 2.52, -0.24, -0.72], // C7 (exact -C3)
+    [8, 'C', 2.52, 0.24, 0.72], // C6 (exact -C2)
+    [9, 'C', 1.26, -0.24, 1.44], // C5 (exact -C1)
+    [10, 'H', 0, 1.33, 0.72], // C4a axial H
+    [11, 'H', 0, -1.33, -0.72], // C8a axial H
+    [12, 'H', -1.26, -1.33, 1.44],
+    [13, 'H', -1.26, 0.14, 2.46],
+    [14, 'H', -2.52, 1.33, 0.72],
+    [15, 'H', -3.41, -0.14, 1.24],
+    [16, 'H', -2.52, -1.33, -0.72],
+    [17, 'H', -3.41, 0.14, -1.24],
+    [18, 'H', -1.26, 1.33, -1.44],
+    [19, 'H', -1.26, -0.14, -2.46],
+    [20, 'H', 1.26, 1.33, -1.44],
+    [21, 'H', 1.26, -0.14, -2.46],
+    [22, 'H', 2.52, -1.33, -0.72],
+    [23, 'H', 3.41, 0.14, -1.24],
+    [24, 'H', 2.52, 1.33, 0.72],
+    [25, 'H', 3.41, -0.14, 1.24],
+    [26, 'H', 1.26, -1.33, 1.44],
+    [27, 'H', 1.26, 0.14, 2.46],
+  ],
+  bonds: [
+    [0, 1, 1],
+    [0, 2, 1], [2, 3, 1], [3, 4, 1], [4, 5, 1], [5, 1, 1],
+    [1, 6, 1], [6, 7, 1], [7, 8, 1], [8, 9, 1], [9, 0, 1],
+    [0, 10, 1], [1, 11, 1],
+    [2, 12, 1], [2, 13, 1],
+    [3, 14, 1], [3, 15, 1],
+    [4, 16, 1], [4, 17, 1],
+    [5, 18, 1], [5, 19, 1],
+    [6, 20, 1], [6, 21, 1],
+    [7, 22, 1], [7, 23, 1],
+    [8, 24, 1], [8, 25, 1],
+    [9, 26, 1], [9, 27, 1],
+  ],
+});
+
+// 17. Bicyclo Benzenes, Fused Aromatics, Hetero-Bicycles & Polycyclic Cages
+export const NAPHTHALENE: Molecule3D = makeMolecule({
+  id: 'naphthalene',
+  iupacName: 'naphthalene',
+  commonName: 'Naphthalene (Bicyclo[4.4.0] Benzene)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral (10π Aromatic)',
+  description:
+    'Classic bicyclic benzene (bicyclo[4.4.0]deca-1,3,5,7,9-pentaene): two fused coplanar aromatic rings sharing C4a=C8a (10π Hückel electrons).',
+  symmetryPlanes: [
+    { center: [0, 0, 0], normal: [0, 0, 1], label: 'σ_h (Molecular Plane)' },
+    { center: [0, 0, 0], normal: [1, 0, 0], label: 'σ_v (Bridge Axis)' },
+  ],
+  atoms: [
+    [0, 'C', 0, 0.7, 0], // C4a
+    [1, 'C', 0, -0.7, 0], // C8a
+    [2, 'C', 1.2124, 1.4, 0], // C1
+    [3, 'C', 2.4249, 0.7, 0], // C2
+    [4, 'C', 2.4249, -0.7, 0], // C3
+    [5, 'C', 1.2124, -1.4, 0], // C4
+    [6, 'C', -1.2124, -1.4, 0], // C8
+    [7, 'C', -2.4249, -0.7, 0], // C7
+    [8, 'C', -2.4249, 0.7, 0], // C6
+    [9, 'C', -1.2124, 1.4, 0], // C5
+    [10, 'H', 1.2124, 2.49, 0],
+    [11, 'H', 3.3689, 1.245, 0],
+    [12, 'H', 3.3689, -1.245, 0],
+    [13, 'H', 1.2124, -2.49, 0],
+    [14, 'H', -1.2124, -2.49, 0],
+    [15, 'H', -3.3689, -1.245, 0],
+    [16, 'H', -3.3689, 1.245, 0],
+    [17, 'H', -1.2124, 2.49, 0],
+  ],
+  bonds: [
+    [0, 1, 2],
+    [0, 2, 1], [2, 3, 2], [3, 4, 1], [4, 5, 2], [5, 1, 1],
+    [1, 6, 1], [6, 7, 2], [7, 8, 1], [8, 9, 2], [9, 0, 1],
+    [2, 10, 1], [3, 11, 1], [4, 12, 1], [5, 13, 1],
+    [6, 14, 1], [7, 15, 1], [8, 16, 1], [9, 17, 1],
+  ],
+});
+
+export const BENZOCYCLOBUTENE: Molecule3D = makeMolecule({
+  id: 'benzocyclobutene',
+  iupacName: 'bicyclo[4.2.0]octa-1,3,5-triene',
+  commonName: 'Benzocyclobutene (Bicyclo[4.2.0] Benzene)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral (Strained 4+6)',
+  description:
+    'Strained bicyclic benzene fusing a 4-membered cyclobutene ring to an ortho-benzene ring; opens thermally to o-quinodimethane.',
+  symmetryPlanes: [
+    { center: [0, 0, 0], normal: [0, 0, 1], label: 'σ_h (Molecular Plane)' },
+  ],
+  atoms: [
+    [0, 'C', 0, 0.7, 0],
+    [1, 'C', 0, -0.7, 0],
+    [2, 'C', -1.2124, 1.4, 0],
+    [3, 'C', -2.4249, 0.7, 0],
+    [4, 'C', -2.4249, -0.7, 0],
+    [5, 'C', -1.2124, -1.4, 0],
+    [6, 'C', 1.48, 0.76, 0],
+    [7, 'C', 1.48, -0.76, 0],
+    [8, 'H', -1.2124, 2.49, 0],
+    [9, 'H', -3.3689, 1.245, 0],
+    [10, 'H', -3.3689, -1.245, 0],
+    [11, 'H', -1.2124, -2.49, 0],
+    [12, 'H', 2.02, 1.32, 0.88],
+    [13, 'H', 2.02, 1.32, -0.88],
+    [14, 'H', 2.02, -1.32, 0.88],
+    [15, 'H', 2.02, -1.32, -0.88],
+  ],
+  bonds: [
+    [0, 1, 2], [0, 2, 1], [2, 3, 2], [3, 4, 1], [4, 5, 2], [5, 1, 1],
+    [0, 6, 1], [6, 7, 1], [7, 1, 1],
+    [2, 8, 1], [3, 9, 1], [4, 10, 1], [5, 11, 1],
+    [6, 12, 1], [6, 13, 1], [7, 14, 1], [7, 15, 1],
+  ],
+});
+
+export const INDANE: Molecule3D = makeMolecule({
+  id: 'indane',
+  iupacName: '2,3-dihydro-1H-indene',
+  commonName: 'Indane (Bicyclo[4.3.0] Benzene)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral (6+5 Fused)',
+  description:
+    'Bicyclo[4.3.0]nona-1,3,5-triene: a planar benzene ring ortho-fused to a slightly puckered cyclopentane envelope.',
+  atoms: [
+    [0, 'C', 0, 0.7, 0],
+    [1, 'C', 0, -0.7, 0],
+    [2, 'C', -1.2124, 1.4, 0],
+    [3, 'C', -2.4249, 0.7, 0],
+    [4, 'C', -2.4249, -0.7, 0],
+    [5, 'C', -1.2124, -1.4, 0],
+    [6, 'C', 1.44, 1.15, 0.08],
+    [7, 'C', 2.28, 0.0, -0.34],
+    [8, 'C', 1.44, -1.15, 0.08],
+    [9, 'H', -1.2124, 2.49, 0],
+    [10, 'H', -3.3689, 1.245, 0],
+    [11, 'H', -3.3689, -1.245, 0],
+    [12, 'H', -1.2124, -2.49, 0],
+    [13, 'H', 1.72, 1.38, 1.11],
+    [14, 'H', 1.62, 2.05, -0.51],
+    [15, 'H', 3.24, 0.0, 0.18],
+    [16, 'H', 2.48, 0.0, -1.41],
+    [17, 'H', 1.72, -1.38, 1.11],
+    [18, 'H', 1.62, -2.05, -0.51],
+  ],
+  bonds: [
+    [0, 1, 2], [0, 2, 1], [2, 3, 2], [3, 4, 1], [4, 5, 2], [5, 1, 1],
+    [0, 6, 1], [6, 7, 1], [7, 8, 1], [8, 1, 1],
+    [2, 9, 1], [3, 10, 1], [4, 11, 1], [5, 12, 1],
+    [6, 13, 1], [6, 14, 1], [7, 15, 1], [7, 16, 1], [8, 17, 1], [8, 18, 1],
+  ],
+});
+
+export const INDENE: Molecule3D = makeMolecule({
+  id: 'indene',
+  iupacName: '1H-indene',
+  commonName: 'Indene (Planar 6,5 Bicyclo)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral (pKa 20 CH₂)',
+  description:
+    'Unsaturated bicyclic benzene (pKa ≈ 20 at C1 methylene because deprotonation yields the 10π aromatic indenyl anion).',
+  symmetryPlanes: [
+    { center: [0, 0, 0], normal: [0, 0, 1], label: 'σ_h (Planar Ring)' },
+  ],
+  atoms: [
+    [0, 'C', 0, 0.7, 0],
+    [1, 'C', 0, -0.7, 0],
+    [2, 'C', -1.2124, 1.4, 0],
+    [3, 'C', -2.4249, 0.7, 0],
+    [4, 'C', -2.4249, -0.7, 0],
+    [5, 'C', -1.2124, -1.4, 0],
+    [6, 'C', 1.38, 1.16, 0],
+    [7, 'C', 2.22, 0.12, 0],
+    [8, 'C', 1.42, -1.14, 0],
+    [9, 'H', -1.2124, 2.49, 0],
+    [10, 'H', -3.3689, 1.245, 0],
+    [11, 'H', -3.3689, -1.245, 0],
+    [12, 'H', -1.2124, -2.49, 0],
+    [13, 'H', 1.72, 2.19, 0],
+    [14, 'H', 3.31, 0.16, 0],
+    [15, 'H', 1.78, -1.72, 0.88],
+    [16, 'H', 1.78, -1.72, -0.88],
+  ],
+  bonds: [
+    [0, 1, 2], [0, 2, 1], [2, 3, 2], [3, 4, 1], [4, 5, 2], [5, 1, 1],
+    [0, 6, 1], [6, 7, 2], [7, 8, 1], [8, 1, 1],
+    [2, 9, 1], [3, 10, 1], [4, 11, 1], [5, 12, 1],
+    [6, 13, 1], [7, 14, 1], [8, 15, 1], [8, 16, 1],
+  ],
+});
+
+export const TETRALIN: Molecule3D = makeMolecule({
+  id: 'tetralin',
+  iupacName: '1,2,3,4-tetrahydronaphthalene',
+  commonName: 'Tetralin (Benzo-Cyclohexane)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral (Half-Chair 6,6)',
+  description:
+    'Partially hydrogenated naphthalene fusing a planar benzene ring to a puckered half-chair cyclohexane ring.',
+  atoms: [
+    [0, 'C', 0, 0.7, 0],
+    [1, 'C', 0, -0.7, 0],
+    [2, 'C', -1.2124, 1.4, 0],
+    [3, 'C', -2.4249, 0.7, 0],
+    [4, 'C', -2.4249, -0.7, 0],
+    [5, 'C', -1.2124, -1.4, 0],
+    [6, 'C', 1.24, 1.44, 0.08],
+    [7, 'C', 2.48, 0.72, -0.34],
+    [8, 'C', 2.48, -0.72, 0.34],
+    [9, 'C', 1.24, -1.44, -0.08],
+    [10, 'H', -1.2124, 2.49, 0],
+    [11, 'H', -3.3689, 1.245, 0],
+    [12, 'H', -3.3689, -1.245, 0],
+    [13, 'H', -1.2124, -2.49, 0],
+    [14, 'H', 1.24, 2.4, -0.45],
+    [15, 'H', 1.24, 1.66, 1.15],
+    [16, 'H', 3.38, 1.24, -0.01],
+    [17, 'H', 2.52, 0.72, -1.43],
+    [18, 'H', 3.38, -1.24, 0.01],
+    [19, 'H', 2.52, -0.72, 1.43],
+    [20, 'H', 1.24, -2.4, 0.45],
+    [21, 'H', 1.24, -1.66, -1.15],
+  ],
+  bonds: [
+    [0, 1, 2], [0, 2, 1], [2, 3, 2], [3, 4, 1], [4, 5, 2], [5, 1, 1],
+    [0, 6, 1], [6, 7, 1], [7, 8, 1], [8, 9, 1], [9, 1, 1],
+    [2, 10, 1], [3, 11, 1], [4, 12, 1], [5, 13, 1],
+    [6, 14, 1], [6, 15, 1], [7, 16, 1], [7, 17, 1],
+    [8, 18, 1], [8, 19, 1], [9, 20, 1], [9, 21, 1],
+  ],
+});
+
+export const BENZONORBORNADIENE: Molecule3D = makeMolecule({
+  id: 'benzonorbornadiene',
+  iupacName: '1,4-dihydro-1,4-methanonaphthalene',
+  commonName: 'Benzonorbornadiene (Bridged Bicyclo Benzene)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral (Meso σ plane)',
+  description:
+    'Bridged bicyclo[2.2.1]heptadiene directly fused to a benzene ring — classic homoconjugation & π-facial stereoselectivity substrate.',
+  atoms: [
+    [0, 'C', 0, 0, -0.7], // C4a
+    [1, 'C', 0, 0, 0.7], // C8a
+    [2, 'C', 1.2124, 0, -1.4],
+    [3, 'C', 2.4249, 0, -0.7],
+    [4, 'C', 2.4249, 0, 0.7],
+    [5, 'C', 1.2124, 0, 1.4],
+    [6, 'C', -1.26, 0.56, -1.14], // C1 bridgehead
+    [7, 'C', -1.26, 0.56, 1.14], // C4 bridgehead
+    [8, 'C', -2.38, -0.32, -0.67], // C2
+    [9, 'C', -2.38, -0.32, 0.67], // C3
+    [10, 'C', -1.32, 1.56, 0], // C9 apex CH2
+    [11, 'H', 1.2124, 0, -2.49],
+    [12, 'H', 3.3689, 0, -1.245],
+    [13, 'H', 3.3689, 0, 1.245],
+    [14, 'H', 1.2124, 0, 2.49],
+    [15, 'H', -1.26, 0.85, -2.19],
+    [16, 'H', -1.26, 0.85, 2.19],
+    [17, 'H', -3.08, -0.84, -1.3],
+    [18, 'H', -3.08, -0.84, 1.3],
+    [19, 'H', -0.45, 2.22, 0],
+    [20, 'H', -2.23, 2.16, 0],
+  ],
+  bonds: [
+    [0, 1, 2], [0, 2, 1], [2, 3, 2], [3, 4, 1], [4, 5, 2], [5, 1, 1],
+    [0, 6, 1], [1, 7, 1], [6, 8, 1], [8, 9, 2], [9, 7, 1],
+    [6, 10, 1], [7, 10, 1],
+    [2, 11, 1], [3, 12, 1], [4, 13, 1], [5, 14, 1],
+    [6, 15, 1], [7, 16, 1], [8, 17, 1], [9, 18, 1], [10, 19, 1], [10, 20, 1],
+  ],
+});
+
+export const ANTHRACENE: Molecule3D = makeMolecule({
+  id: 'anthracene',
+  iupacName: 'anthracene',
+  commonName: 'Anthracene (Tricyclic Benzene)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral (14π Acene)',
+  description:
+    'Linearly fused tricyclic aromatic hydrocarbon (14π electrons); C9 & C10 central positions undergo rapid Diels–Alder cycloaddition.',
+  symmetryPlanes: [
+    { center: [0, 0, 0], normal: [0, 0, 1], label: 'σ_h (14π Plane)' },
+  ],
+  atoms: [
+    [0, 'C', -1.2124, 0.7, 0],
+    [1, 'C', -1.2124, -0.7, 0],
+    [2, 'C', 0, 1.4, 0],
+    [3, 'C', 1.2124, 0.7, 0],
+    [4, 'C', 1.2124, -0.7, 0],
+    [5, 'C', 0, -1.4, 0],
+    [6, 'C', -2.4249, 1.4, 0],
+    [7, 'C', -3.6373, 0.7, 0],
+    [8, 'C', -3.6373, -0.7, 0],
+    [9, 'C', -2.4249, -1.4, 0],
+    [10, 'C', 2.4249, 1.4, 0],
+    [11, 'C', 3.6373, 0.7, 0],
+    [12, 'C', 3.6373, -0.7, 0],
+    [13, 'C', 2.4249, -1.4, 0],
+    [14, 'H', 0, 2.49, 0],
+    [15, 'H', 0, -2.49, 0],
+    [16, 'H', -2.4249, 2.49, 0],
+    [17, 'H', -4.5813, 1.245, 0],
+    [18, 'H', -4.5813, -1.245, 0],
+    [19, 'H', -2.4249, -2.49, 0],
+    [20, 'H', 2.4249, 2.49, 0],
+    [21, 'H', 4.5813, 1.245, 0],
+    [22, 'H', 4.5813, -1.245, 0],
+    [23, 'H', 2.4249, -2.49, 0],
+  ],
+  bonds: [
+    [0, 1, 2], [0, 2, 1], [2, 3, 2], [3, 4, 1], [4, 5, 2], [5, 1, 1],
+    [0, 6, 1], [6, 7, 2], [7, 8, 1], [8, 9, 2], [9, 1, 1],
+    [3, 10, 1], [10, 11, 2], [11, 12, 1], [12, 13, 2], [13, 4, 1],
+    [2, 14, 1], [5, 15, 1],
+    [6, 16, 1], [7, 17, 1], [8, 18, 1], [9, 19, 1],
+    [10, 20, 1], [11, 21, 1], [12, 22, 1], [13, 23, 1],
+  ],
+});
+
+export const BIPHENYL: Molecule3D = makeMolecule({
+  id: 'biphenyl',
+  iupacName: '1,1′-biphenyl',
+  commonName: 'Biphenyl (Twisted 42° Diaryl)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral (Atropisomer Parent)',
+  description:
+    'Two phenyl rings joined by a single C1–C1′ σ-bond, twisted ~42° out of coplanarity to relieve ortho H···H steric repulsion.',
+  atoms: [
+    [0, 'C', -0.74, 0, 0],
+    [1, 'C', -1.44, 1.2124, 0],
+    [2, 'C', -2.84, 1.2124, 0],
+    [3, 'C', -3.54, 0, 0],
+    [4, 'C', -2.84, -1.2124, 0],
+    [5, 'C', -1.44, -1.2124, 0],
+    [6, 'C', 0.74, 0, 0],
+    [7, 'C', 1.44, 0.901, 0.811],
+    [8, 'C', 2.84, 0.901, 0.811],
+    [9, 'C', 3.54, 0, 0],
+    [10, 'C', 2.84, -0.901, -0.811],
+    [11, 'C', 1.44, -0.901, -0.811],
+    [12, 'H', -0.895, 2.156, 0],
+    [13, 'H', -3.385, 2.156, 0],
+    [14, 'H', -4.63, 0, 0],
+    [15, 'H', -3.385, -2.156, 0],
+    [16, 'H', -0.895, -2.156, 0],
+    [17, 'H', 0.895, 1.602, 1.443],
+    [18, 'H', 3.385, 1.602, 1.443],
+    [19, 'H', 4.63, 0, 0],
+    [20, 'H', 3.385, -1.602, -1.443],
+    [21, 'H', 0.895, -1.602, -1.443],
+  ],
+  bonds: [
+    [0, 6, 1],
+    [0, 1, 2], [1, 2, 1], [2, 3, 2], [3, 4, 1], [4, 5, 2], [5, 0, 1],
+    [6, 7, 2], [7, 8, 1], [8, 9, 2], [9, 10, 1], [10, 11, 2], [11, 6, 1],
+    [1, 12, 1], [2, 13, 1], [3, 14, 1], [4, 15, 1], [5, 16, 1],
+    [7, 17, 1], [8, 18, 1], [9, 19, 1], [10, 20, 1], [11, 21, 1],
+  ],
+});
+
+export const INDOLE: Molecule3D = makeMolecule({
+  id: 'indole',
+  iupacName: '1H-indole',
+  commonName: 'Indole (Aza-Bicyclo[4.3.0])',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral (10π Hetero-Bicyclo)',
+  description:
+    'Planar 10π heteroaromatic bicyclic benzene (benzene fused to pyrrole); N lone pair participates in the aromatic sextet.',
+  symmetryPlanes: [
+    { center: [0, 0, 0], normal: [0, 0, 1], label: 'σ_h (10π Aromatic)' },
+  ],
+  atoms: [
+    [0, 'C', 0, 0.7, 0],
+    [1, 'C', 0, -0.7, 0],
+    [2, 'C', -1.2124, 1.4, 0],
+    [3, 'C', -2.4249, 0.7, 0],
+    [4, 'C', -2.4249, -0.7, 0],
+    [5, 'C', -1.2124, -1.4, 0],
+    [6, 'N', 1.32, 1.12, 0],
+    [7, 'C', 2.15, 0.0, 0],
+    [8, 'C', 1.35, -1.12, 0],
+    [9, 'H', -1.2124, 2.49, 0],
+    [10, 'H', -3.3689, 1.245, 0],
+    [11, 'H', -3.3689, -1.245, 0],
+    [12, 'H', -1.2124, -2.49, 0],
+    [13, 'H', 1.65, 2.08, 0],
+    [14, 'H', 3.24, 0.0, 0],
+    [15, 'H', 1.68, -2.15, 0],
+  ],
+  bonds: [
+    [0, 1, 2], [0, 2, 1], [2, 3, 2], [3, 4, 1], [4, 5, 2], [5, 1, 1],
+    [0, 6, 1], [6, 7, 1], [7, 8, 2], [8, 1, 1],
+    [2, 9, 1], [3, 10, 1], [4, 11, 1], [5, 12, 1],
+    [6, 13, 1], [7, 14, 1], [8, 15, 1],
+  ],
+});
+
+export const QUINOLINE: Molecule3D = makeMolecule({
+  id: 'quinoline',
+  iupacName: 'quinoline',
+  commonName: 'Quinoline (Aza-Naphthalene)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral (10π Aza-Bicyclo)',
+  description:
+    'Bicyclic heteroaromatic combining benzene and pyridine; nitrogen lone pair sits in an sp² orbital perpendicular to the 10π system (basic like pyridine).',
+  symmetryPlanes: [
+    { center: [0, 0, 0], normal: [0, 0, 1], label: 'σ_h (10π Plane)' },
+  ],
+  atoms: [
+    [0, 'C', 0, 0.7, 0],
+    [1, 'C', 0, -0.7, 0],
+    [2, 'N', 1.2124, 1.4, 0],
+    [3, 'C', 2.4249, 0.7, 0],
+    [4, 'C', 2.4249, -0.7, 0],
+    [5, 'C', 1.2124, -1.4, 0],
+    [6, 'C', -1.2124, -1.4, 0],
+    [7, 'C', -2.4249, -0.7, 0],
+    [8, 'C', -2.4249, 0.7, 0],
+    [9, 'C', -1.2124, 1.4, 0],
+    [10, 'H', 3.3689, 1.245, 0],
+    [11, 'H', 3.3689, -1.245, 0],
+    [12, 'H', 1.2124, -2.49, 0],
+    [13, 'H', -1.2124, -2.49, 0],
+    [14, 'H', -3.3689, -1.245, 0],
+    [15, 'H', -3.3689, 1.245, 0],
+    [16, 'H', -1.2124, 2.49, 0],
+  ],
+  bonds: [
+    [0, 1, 2],
+    [0, 2, 1], [2, 3, 2], [3, 4, 1], [4, 5, 2], [5, 1, 1],
+    [1, 6, 1], [6, 7, 2], [7, 8, 1], [8, 9, 2], [9, 0, 1],
+    [3, 10, 1], [4, 11, 1], [5, 12, 1],
+    [6, 13, 1], [7, 14, 1], [8, 15, 1], [9, 16, 1],
+  ],
+});
+
+export const BARRELENE: Molecule3D = makeMolecule({
+  id: 'barrelene',
+  iupacName: 'bicyclo[2.2.2]octa-2,5,7-triene',
+  commonName: 'Barrelene (Bicyclo[2.2.2]triene)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral (D₃h Möbius-Type)',
+  description:
+    'Three ethene paddles spanning C1 & C4 bridgeheads in a symmetric barrel; famous example of Möbius-like homoconjugation.',
+  atoms: [
+    [0, 'C', 0, 0, -1.25], // C1 bridgehead
+    [1, 'C', 0, 0, 1.25], // C4 bridgehead
+    [2, 'C', 1.38, 0, -0.67],
+    [3, 'C', 1.38, 0, 0.67],
+    [4, 'C', -0.69, 1.195, 0.67],
+    [5, 'C', -0.69, 1.195, -0.67],
+    [6, 'C', -0.69, -1.195, -0.67],
+    [7, 'C', -0.69, -1.195, 0.67],
+    [8, 'H', 0, 0, -2.34],
+    [9, 'H', 0, 0, 2.34],
+    [10, 'H', 2.28, 0, -1.28],
+    [11, 'H', 2.28, 0, 1.28],
+    [12, 'H', -1.14, 1.97, 1.28],
+    [13, 'H', -1.14, 1.97, -1.28],
+    [14, 'H', -1.14, -1.97, -1.28],
+    [15, 'H', -1.14, -1.97, 1.28],
+  ],
+  bonds: [
+    [0, 2, 1], [2, 3, 2], [3, 1, 1],
+    [0, 5, 1], [5, 4, 2], [4, 1, 1],
+    [0, 6, 1], [6, 7, 2], [7, 1, 1],
+    [0, 8, 1], [1, 9, 1],
+    [2, 10, 1], [3, 11, 1],
+    [4, 12, 1], [5, 13, 1],
+    [6, 14, 1], [7, 15, 1],
+  ],
+});
+
+export const NORBORNENE: Molecule3D = makeMolecule({
+  id: 'norbornene',
+  iupacName: 'bicyclo[2.2.1]hept-2-ene',
+  commonName: 'Norbornene (Bicyclo[2.2.1]ene)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral (Meso σ plane)',
+  description:
+    'Strained bicyclic alkene; exo attack dominates in electrophilic additions and hydroboration due to steric shielding by the C7 bridge.',
+  atoms: [
+    [0, 'C', 0, -0.25, -1.14],
+    [1, 'C', -1.32, -0.78, -0.67],
+    [2, 'C', -1.32, -0.78, 0.67],
+    [3, 'C', 0, -0.25, 1.14],
+    [4, 'C', 1.32, -0.78, 0.77],
+    [5, 'C', 1.32, -0.78, -0.77],
+    [6, 'C', 0, 0.84, 0],
+    [7, 'H', 0, -0.25, -2.23],
+    [8, 'H', 0, -0.25, 2.23],
+    [9, 'H', -2.14, -1.12, -1.28],
+    [10, 'H', -2.14, -1.12, 1.28],
+    [11, 'H', 2.05, -0.1, 1.2],
+    [12, 'H', 1.65, -1.78, 1.05],
+    [13, 'H', 2.05, -0.1, -1.2],
+    [14, 'H', 1.65, -1.78, -1.05],
+    [15, 'H', -0.89, 1.46, 0],
+    [16, 'H', 0.89, 1.46, 0],
+  ],
+  bonds: [
+    [0, 1, 1], [1, 2, 2], [2, 3, 1], [3, 4, 1], [4, 5, 1], [5, 0, 1],
+    [0, 6, 1], [3, 6, 1],
+    [0, 7, 1], [3, 8, 1],
+    [1, 9, 1], [2, 10, 1],
+    [4, 11, 1], [4, 12, 1],
+    [5, 13, 1], [5, 14, 1],
+    [6, 15, 1], [6, 16, 1],
+  ],
+});
+
+export const NORBORNADIENE: Molecule3D = makeMolecule({
+  id: 'norbornadiene',
+  iupacName: 'bicyclo[2.2.1]hepta-2,5-diene',
+  commonName: 'Norbornadiene (Bicyclo[2.2.1]diene)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral (C₂v Diene)',
+  description:
+    'Rigid bicyclic diene with two non-conjugated alkenes held close enough for through-space homoconjugative interaction.',
+  atoms: [
+    [0, 'C', 0, -0.25, -1.14],
+    [1, 'C', -1.32, -0.78, -0.67],
+    [2, 'C', -1.32, -0.78, 0.67],
+    [3, 'C', 0, -0.25, 1.14],
+    [4, 'C', 1.32, -0.78, 0.67],
+    [5, 'C', 1.32, -0.78, -0.67],
+    [6, 'C', 0, 0.84, 0],
+    [7, 'H', 0, -0.25, -2.23],
+    [8, 'H', 0, -0.25, 2.23],
+    [9, 'H', -2.14, -1.12, -1.28],
+    [10, 'H', -2.14, -1.12, 1.28],
+    [11, 'H', 2.14, -1.12, 1.28],
+    [12, 'H', 2.14, -1.12, -1.28],
+    [13, 'H', -0.89, 1.46, 0],
+    [14, 'H', 0.89, 1.46, 0],
+  ],
+  bonds: [
+    [0, 1, 1], [1, 2, 2], [2, 3, 1], [3, 4, 1], [4, 5, 2], [5, 0, 1],
+    [0, 6, 1], [3, 6, 1],
+    [0, 7, 1], [3, 8, 1],
+    [1, 9, 1], [2, 10, 1],
+    [4, 11, 1], [5, 12, 1],
+    [6, 13, 1], [6, 14, 1],
+  ],
+});
+
+export const ADAMANTANE: Molecule3D = makeMolecule({
+  id: 'adamantane',
+  iupacName: 'tricyclo[3.3.1.13,7]decane',
+  commonName: 'Adamantane (Diamondoid Cage)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral (T_d Diamond Cage)',
+  description:
+    'Three fused cyclohexane chairs locked into a strain-free tetrahedral diamond lattice (C10H16) with 4 equivalent tertiary bridgeheads.',
+  atoms: [
+    [0, 'C', 0.89, 0.89, 0.89],
+    [1, 'C', 0.89, -0.89, -0.89],
+    [2, 'C', -0.89, 0.89, -0.89],
+    [3, 'C', -0.89, -0.89, 0.89],
+    [4, 'C', 1.78, 0, 0],
+    [5, 'C', -1.78, 0, 0],
+    [6, 'C', 0, 1.78, 0],
+    [7, 'C', 0, -1.78, 0],
+    [8, 'C', 0, 0, 1.78],
+    [9, 'C', 0, 0, -1.78],
+    [10, 'H', 1.52, 1.52, 1.52],
+    [11, 'H', 1.52, -1.52, -1.52],
+    [12, 'H', -1.52, 1.52, -1.52],
+    [13, 'H', -1.52, -1.52, 1.52],
+    [14, 'H', 2.41, 0.63, -0.63],
+    [15, 'H', 2.41, -0.63, 0.63],
+    [16, 'H', -2.41, 0.63, 0.63],
+    [17, 'H', -2.41, -0.63, -0.63],
+    [18, 'H', 0.63, 2.41, -0.63],
+    [19, 'H', -0.63, 2.41, 0.63],
+    [20, 'H', 0.63, -2.41, 0.63],
+    [21, 'H', -0.63, -2.41, -0.63],
+    [22, 'H', 0.63, -0.63, 2.41],
+    [23, 'H', -0.63, 0.63, 2.41],
+    [24, 'H', 0.63, 0.63, -2.41],
+    [25, 'H', -0.63, -0.63, -2.41],
+  ],
+  bonds: [
+    [0, 4, 1], [1, 4, 1],
+    [2, 5, 1], [3, 5, 1],
+    [0, 6, 1], [2, 6, 1],
+    [1, 7, 1], [3, 7, 1],
+    [0, 8, 1], [3, 8, 1],
+    [1, 9, 1], [2, 9, 1],
+    [0, 10, 1], [1, 11, 1], [2, 12, 1], [3, 13, 1],
+    [4, 14, 1], [4, 15, 1], [5, 16, 1], [5, 17, 1],
+    [6, 18, 1], [6, 19, 1], [7, 20, 1], [7, 21, 1],
+    [8, 22, 1], [8, 23, 1], [9, 24, 1], [9, 25, 1],
+  ],
+});
+
+export const CUBANE: Molecule3D = makeMolecule({
+  id: 'cubane',
+  iupacName: 'pentacyclo[4.2.0.02,5.03,8.04,7]octane',
+  commonName: 'Cubane (90° Polyhedral Cage)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral (O_h Cube)',
+  description:
+    'Platonic hydrocarbon cube with 90° C–C–C bond angles (high s-character C–H bonds and extraordinary strain energy ~695 kJ/mol).',
+  atoms: [
+    [0, 'C', -0.78, -0.78, -0.78],
+    [1, 'C', 0.78, -0.78, -0.78],
+    [2, 'C', 0.78, 0.78, -0.78],
+    [3, 'C', -0.78, 0.78, -0.78],
+    [4, 'C', -0.78, -0.78, 0.78],
+    [5, 'C', 0.78, -0.78, 0.78],
+    [6, 'C', 0.78, 0.78, 0.78],
+    [7, 'C', -0.78, 0.78, 0.78],
+    [8, 'H', -1.41, -1.41, -1.41],
+    [9, 'H', 1.41, -1.41, -1.41],
+    [10, 'H', 1.41, 1.41, -1.41],
+    [11, 'H', -1.41, 1.41, -1.41],
+    [12, 'H', -1.41, -1.41, 1.41],
+    [13, 'H', 1.41, -1.41, 1.41],
+    [14, 'H', 1.41, 1.41, 1.41],
+    [15, 'H', -1.41, 1.41, 1.41],
+  ],
+  bonds: [
+    [0, 1, 1], [1, 2, 1], [2, 3, 1], [3, 0, 1],
+    [4, 5, 1], [5, 6, 1], [6, 7, 1], [7, 4, 1],
+    [0, 4, 1], [1, 5, 1], [2, 6, 1], [3, 7, 1],
+    [0, 8, 1], [1, 9, 1], [2, 10, 1], [3, 11, 1],
+    [4, 12, 1], [5, 13, 1], [6, 14, 1], [7, 15, 1],
+  ],
+});
+
+export const SPIROPENTANE: Molecule3D = makeMolecule({
+  id: 'spiropentane',
+  iupacName: 'spiro[2.2]pentane',
+  commonName: 'Spiropentane (Spiro[2.2])',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral (D₂d Orthogonal Rings)',
+  description:
+    'Two perpendicular cyclopropane rings sharing a single quaternary spiro carbon; substituted derivatives exhibit axial chirality without chiral centers.',
+  atoms: [
+    [0, 'C', 0, 0, 0], // Spiro C3
+    [1, 'C', -1.31, 0.755, 0],
+    [2, 'C', -1.31, -0.755, 0],
+    [3, 'C', 1.31, 0, 0.755],
+    [4, 'C', 1.31, 0, -0.755],
+    [5, 'H', -1.85, 1.3, 0.88],
+    [6, 'H', -1.85, 1.3, -0.88],
+    [7, 'H', -1.85, -1.3, 0.88],
+    [8, 'H', -1.85, -1.3, -0.88],
+    [9, 'H', 1.85, 0.88, 1.3],
+    [10, 'H', 1.85, -0.88, 1.3],
+    [11, 'H', 1.85, 0.88, -1.3],
+    [12, 'H', 1.85, -0.88, -1.3],
+  ],
+  bonds: [
+    [0, 1, 1], [1, 2, 1], [2, 0, 1],
+    [0, 3, 1], [3, 4, 1], [4, 0, 1],
+    [1, 5, 1], [1, 6, 1], [2, 7, 1], [2, 8, 1],
+    [3, 9, 1], [3, 10, 1], [4, 11, 1], [4, 12, 1],
+  ],
+});
+
+export const TETRAFLUOROCOT_S4: Molecule3D = makeMolecule({
+  id: 'tetrafluorocot-s4',
+  iupacName: '1,3,5,7-tetrafluorocycloocta-1,3,5,7-tetraene',
+  commonName: 'Tetrafluoro-COT (Pure S₄ AOS)',
+  source: 'PRESET',
+  opticalActivityHint: 'Achiral (Pure S₄ AOS · No POS/COS)',
+  description:
+    'Classic JEE Advanced symmetry exception: Tub-shaped cyclooctatetraene derivative with ZERO planes of symmetry (POS) and ZERO inversion center (COS), yet ACHIRAL solely via its S₄ alternating axis (AOS).',
+  atoms: [
+    [0, 'C', 1.626, 0.6735, 0.42],
+    [1, 'C', 0.6735, 1.626, 0.42],
+    [2, 'C', -0.6735, 1.626, -0.42],
+    [3, 'C', -1.626, 0.6735, -0.42],
+    [4, 'C', -1.626, -0.6735, 0.42],
+    [5, 'C', -0.6735, -1.626, 0.42],
+    [6, 'C', 0.6735, -1.626, -0.42],
+    [7, 'C', 1.626, -0.6735, -0.42],
+    [8, 'F', 2.8733, 1.1901, 0.58],
+    [9, 'H', 1.0907, 2.633, 0.52],
+    [10, 'F', -1.1901, 2.8733, -0.58],
+    [11, 'H', -2.633, 1.0907, -0.52],
+    [12, 'F', -2.8733, -1.1901, 0.58],
+    [13, 'H', -1.0907, -2.633, 0.52],
+    [14, 'F', 1.1901, -2.8733, -0.58],
+    [15, 'H', 2.633, -1.0907, -0.52],
+  ],
+  bonds: [
+    [0, 1, 2], [1, 2, 1], [2, 3, 2], [3, 4, 1],
+    [4, 5, 2], [5, 6, 1], [6, 7, 2], [7, 0, 1],
+    [0, 8, 1], [1, 9, 1], [2, 10, 1], [3, 11, 1],
+    [4, 12, 1], [5, 13, 1], [6, 14, 1], [7, 15, 1],
+  ],
+});
+
+export const BICYCLO_CORE_PRESETS: Molecule3D[] = [
+  NAPHTHALENE,
+  BENZOCYCLOBUTENE,
+  INDANE,
+  TETRALIN,
+  BENZONORBORNADIENE,
+  NORBORNANE,
+  NORBORNENE,
+  NORBORNADIENE,
+  BICYCLO_222_OCTANE,
+  BARRELENE,
+  BICYCLO_111_PENTANE,
+  DECALIN_TRANS,
+  ADAMANTANE,
+  CUBANE,
+  SPIROPENTANE,
 ];
+
+export interface PresetCategoryGroup {
+  id: 'bicyclo-benzene' | 'bicyclo-cage' | 'vsepr-coord' | 'exceptions' | 'stereo-rings';
+  label: string;
+  shortLabel: string;
+  presets: Molecule3D[];
+}
+
+export const PRESET_CATEGORY_GROUPS: PresetCategoryGroup[] = [
+  {
+    id: 'bicyclo-benzene',
+    label: 'Bicyclo Benzenes & Fused Aromatics',
+    shortLabel: 'Bicyclo Benzenes',
+    presets: [
+      NAPHTHALENE,
+      BENZOCYCLOBUTENE,
+      INDANE,
+      INDENE,
+      TETRALIN,
+      BENZONORBORNADIENE,
+      ANTHRACENE,
+      BIPHENYL,
+      INDOLE,
+      QUINOLINE,
+    ],
+  },
+  {
+    id: 'bicyclo-cage',
+    label: 'Bicyclo, Bridged & Polycyclic Cages',
+    shortLabel: 'Bicyclo & Cages',
+    presets: [
+      NORBORNANE,
+      NORBORNENE,
+      NORBORNADIENE,
+      BICYCLO_222_OCTANE,
+      BARRELENE,
+      BICYCLO_111_PENTANE,
+      DECALIN_TRANS,
+      ADAMANTANE,
+      CUBANE,
+      SPIROPENTANE,
+    ],
+  },
+  {
+    id: 'vsepr-coord',
+    label: 'VSEPR & Coordination Complexes',
+    shortLabel: 'VSEPR & Coord',
+    presets: [
+      AMMONIA_VSEPR,
+      WATER_VSEPR,
+      SF4_VSEPR,
+      CLF3_VSEPR,
+      XEF4_VSEPR,
+      BRF5_VSEPR,
+      NH3_BF3_ADDUCT,
+      CISPLATIN,
+      DIBORANE,
+    ],
+  },
+  {
+    id: 'exceptions',
+    label: 'JEE Exceptions & H-Bonding',
+    shortLabel: 'JEE Exceptions',
+    presets: [
+      O_NITROPHENOL,
+      ETHYLENE_GLYCOL_ANTI,
+      ETHYLENE_GLYCOL_GAUCHE,
+      ACETYLACETONE_KETO,
+      ACETYLACETONE_ENOL,
+      ACETONE_ENOL,
+    ],
+  },
+  {
+    id: 'stereo-rings',
+    label: 'Stereochemistry, Rings & Symmetry',
+    shortLabel: 'Stereo & Symmetry',
+    presets: [
+      LACTIC_ACID_R,
+      BENZENE,
+      CYCLOHEXANE_CHAIR,
+      CYCLOHEXANE_BOAT,
+      CIS_2_BUTENE,
+      TRANS_2_BUTENE,
+      MESO_TARTARIC_ACID,
+      TETRAFLUOROCOT_S4,
+      CHLOROBUTANE_R,
+      DIMETHYLALLENE,
+      ETHYNE,
+    ],
+  },
+];
+
+// Curated JEE Starter Compounds for the 3D Lab Preset Selector
+export const STARTER_PRESETS: Molecule3D[] = PRESET_CATEGORY_GROUPS.flatMap((g) => g.presets);
 
 export const STABLE_STRUCTURE_CATALOG = {
   trans2Butene: TRANS_2_BUTENE,

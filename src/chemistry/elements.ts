@@ -21,6 +21,8 @@ export const CPK_COLORS: Record<string, string> = {
   Cu: '#EA580C',
   Pt: '#CBD5E1',
   Xe: '#22D3EE',
+  Se: '#FB923C',
+  D: '#38BDF8',
 };
 
 export function getCpkColor(element: string): string {
@@ -29,17 +31,22 @@ export function getCpkColor(element: string): string {
 
 export const COVALENT_RADII: Record<string, number> = {
   H: 0.28,
+  D: 0.28,
   C: 0.44,
   N: 0.42,
   O: 0.4,
   F: 0.36,
   P: 0.5,
   S: 0.49,
+  Se: 0.51,
   Cl: 0.48,
   Br: 0.54,
   I: 0.59,
   B: 0.45,
   Si: 0.52,
+  Mg: 0.65,
+  Fe: 0.61,
+  Cu: 0.58,
   Pt: 0.62,
   Xe: 0.6,
 };
@@ -50,18 +57,24 @@ export function getAtomRadius(element: string): number {
 
 export const STANDARD_VALENCE: Record<string, number> = {
   H: 1,
+  D: 1,
   F: 1,
   Cl: 1,
   Br: 1,
   I: 1,
   O: 2,
   S: 2,
+  Se: 2,
+  Mg: 2,
+  Cu: 2,
   N: 3,
   P: 3,
   B: 3,
+  Fe: 3,
   C: 4,
   Si: 4,
   Pt: 4,
+  Xe: 4,
 };
 
 export function getStandardValence(element: string): number {

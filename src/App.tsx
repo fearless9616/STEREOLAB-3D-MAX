@@ -63,6 +63,7 @@ import {
   type SensoryPreferences,
 } from './services/sensoryFeedback';
 import {
+  APP_VERSION,
   readOnboardingSession,
   readSavedLocalProfiles,
   saveOnboardingSession,
@@ -547,6 +548,9 @@ export default function App() {
                 style={{ color: 'var(--accent-secondary)' }}
               >
                 3D
+              </span>
+              <span className="hidden sm:inline ml-1.5 font-mono-tabular text-[10px] font-semibold text-[var(--text-muted)]">
+                {APP_VERSION}
               </span>
             </span>
           </button>

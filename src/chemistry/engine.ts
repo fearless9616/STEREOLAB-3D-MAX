@@ -860,7 +860,7 @@ function orthogonalBasis(dir: Vec3): { u: Vec3; v: Vec3 } {
 }
 
 function idealBondLength(elA: string, elB: string, order: 1 | 2 | 3): number {
-  if (elA === 'H' || elB === 'H') return 1.09;
+  if (elA === 'H' || elB === 'H' || elA === 'D' || elB === 'D') return 1.09;
   if (order === 3) return 1.2;
   if (order === 2) return elA === 'O' || elB === 'O' ? 1.23 : 1.34;
   if (elA === 'Cl' || elB === 'Cl') return 1.77;
@@ -870,6 +870,10 @@ function idealBondLength(elA: string, elB: string, order: 1 | 2 | 3): number {
   if (elA === 'O' || elB === 'O') return 1.43;
   if (elA === 'N' || elB === 'N') return 1.47;
   if (elA === 'S' || elB === 'S') return 1.82;
+  if (elA === 'Se' || elB === 'Se') return 1.95;
+  if (elA === 'Si' || elB === 'Si') return 1.86;
+  if (elA === 'B' || elB === 'B') return 1.56;
+  if (elA === 'P' || elB === 'P') return 1.84;
   return 1.54;
 }
 
@@ -930,7 +934,23 @@ function findOptimalVseprDirection(
 }
 
 export const BUILDER_PIECES: BuilderPiece[] = [
-  // Functional Groups (10)
+  // Bicyclo, Fused Benzene, Bridged & Cage Frameworks (14)
+  { id: 'NAPHTHYL', label: 'Naphthyl', formulaTag: 'C10H7', name: 'Naphthyl [4.4.0]', category: 'bicyclo' },
+  { id: 'BENZOCYCLOBUTENYL', label: 'Benzo[4.2.0]', formulaTag: 'C8H7', name: 'Benzocyclobutenyl', category: 'bicyclo' },
+  { id: 'INDANYL', label: 'Indanyl [4.3.0]', formulaTag: 'C9H9', name: 'Indanyl (6,5)', category: 'bicyclo' },
+  { id: 'INDOLYL', label: 'Indolyl', formulaTag: 'C8H6N', name: 'Indolyl (Aza-6,5)', category: 'bicyclo' },
+  { id: 'NORBORNYL', label: '[2.2.1]', formulaTag: 'C7H11', name: 'Norbornyl', category: 'bicyclo' },
+  { id: 'NORBORNENYL', label: '[2.2.1]ene', formulaTag: 'C7H9', name: 'Norbornenyl', category: 'bicyclo' },
+  { id: 'BICYCLO_222', label: '[2.2.2]', formulaTag: 'C8H13', name: 'Bicyclo[2.2.2]octyl', category: 'bicyclo' },
+  { id: 'BICYCLO_111', label: 'BCP [1.1.1]', formulaTag: 'C5H7', name: 'Bicyclo[1.1.1]pentyl', category: 'bicyclo' },
+  { id: 'BICYCLO_110', label: '[1.1.0]', formulaTag: 'C4H5', name: 'Bicyclo[1.1.0]butyl', category: 'bicyclo' },
+  { id: 'DECALIN', label: '[4.4.0] Sat', formulaTag: 'C10H17', name: 'Decalin (Fused 6,6)', category: 'bicyclo' },
+  { id: 'HYDRINDANE', label: '[4.3.0] Sat', formulaTag: 'C9H15', name: 'Hydrindane (6,5)', category: 'bicyclo' },
+  { id: 'OXABICYCLO', label: '7-Oxa[2.2.1]', formulaTag: 'C6H9O', name: 'Oxanorbornyl', category: 'bicyclo' },
+  { id: 'ADAMANTYL', label: 'Adamantyl', formulaTag: 'C10H15', name: '1-Adamantyl Cage', category: 'bicyclo' },
+  { id: 'SPIROPENTYL', label: 'Spiro[2.2]', formulaTag: 'C5H7', name: 'Spiropentyl', category: 'bicyclo' },
+
+  // Functional Groups (13)
   { id: 'OH', label: '-OH', formulaTag: 'OH', name: 'Hydroxyl', category: 'functional' },
   { id: 'CHO', label: '-CHO', formulaTag: 'CHO', name: 'Aldehyde', category: 'functional' },
   { id: 'COOH', label: '-COOH', formulaTag: 'COOH', name: 'Carboxylic', category: 'functional' },
@@ -938,38 +958,51 @@ export const BUILDER_PIECES: BuilderPiece[] = [
   { id: 'ESTER', label: '-COOCH₃', formulaTag: 'C2H3O2', name: 'Methyl Ester', category: 'functional' },
   { id: 'AMIDE', label: '-CONH₂', formulaTag: 'CH2NO', name: 'Amide', category: 'functional' },
   { id: 'NH2', label: '-NH₂', formulaTag: 'NH2', name: 'Amine', category: 'functional' },
+  { id: 'NME2', label: '-NMe₂', formulaTag: 'C2H6N', name: 'Dimethylamino', category: 'functional' },
   { id: 'NO2', label: '-NO₂', formulaTag: 'NO2', name: 'Nitro', category: 'functional' },
   { id: 'CN', label: '-C≡N', formulaTag: 'CN', name: 'Cyano', category: 'functional' },
   { id: 'OCH3', label: '-OCH₃', formulaTag: 'OCH3', name: 'Methoxy', category: 'functional' },
+  { id: 'CF3', label: '-CF₃', formulaTag: 'CF3', name: 'Trifluoromethyl', category: 'functional' },
+  { id: 'SO3H', label: '-SO₃H', formulaTag: 'HO3S', name: 'Sulfonic Acid', category: 'functional' },
 
-  // Predefined Chains (7)
+  // Predefined Chains (9)
   { id: 'CH3', label: '-CH₃', formulaTag: 'CH3', name: 'Methyl', category: 'chain' },
   { id: 'C2H5', label: '-C₂H₅', formulaTag: 'C2H5', name: 'Ethyl', category: 'chain' },
   { id: 'PROPYL', label: '-C₃H₇', formulaTag: 'C3H7', name: 'n-Propyl', category: 'chain' },
   { id: 'ISOPROPYL', label: '-iPr', formulaTag: 'C3H7', name: 'Isopropyl', category: 'chain' },
+  { id: 'ISOBUTYL', label: '-iBu', formulaTag: 'C4H9', name: 'Isobutyl', category: 'chain' },
   { id: 'TBUTYL', label: '-tBu', formulaTag: 'C4H9', name: 'tert-Butyl', category: 'chain' },
   { id: 'VINYL', label: '-CH=CH₂', formulaTag: 'C2H3', name: 'Vinyl (sp²)', category: 'chain' },
+  { id: 'ALLYL', label: '-CH₂CH=CH₂', formulaTag: 'C3H5', name: 'Allyl', category: 'chain' },
   { id: 'ETHYNYL', label: '-C≡CH', formulaTag: 'C2H', name: 'Ethynyl (sp)', category: 'chain' },
 
-  // Rings & Heterocycles (6)
+  // Rings & Heterocycles (10)
   { id: 'PHENYL', label: '-C₆H₅', formulaTag: 'C6H5', name: 'Benzene Ring', category: 'ring' },
+  { id: 'BIPHENYL_GRP', label: '-C₁₂H₉', formulaTag: 'C12H9', name: 'Biphenyl', category: 'ring' },
   { id: 'CYCLOHEXYL', label: 'c-C₆H₁₁', formulaTag: 'C6H11', name: 'Cyclohexyl', category: 'ring' },
   { id: 'CYCLOPENTYL', label: 'c-C₅H₉', formulaTag: 'C5H9', name: 'Cyclopentyl', category: 'ring' },
+  { id: 'CYCLOBUTYL', label: 'c-C₄H₇', formulaTag: 'C4H7', name: 'Cyclobutyl', category: 'ring' },
   { id: 'CYCLOPROPYL', label: 'c-C₃H₅', formulaTag: 'C3H5', name: 'Cyclopropyl', category: 'ring' },
   { id: 'PYRIDYL', label: 'Pyridyl', formulaTag: 'C5H4N', name: 'Pyridine Ring', category: 'ring' },
+  { id: 'FURYL', label: 'Furyl', formulaTag: 'C4H3O', name: 'Furan Ring', category: 'ring' },
+  { id: 'THIENYL', label: 'Thienyl', formulaTag: 'C4H3S', name: 'Thiophene Ring', category: 'ring' },
   { id: 'EPOXIDE', label: 'Oxirane', formulaTag: 'C2H3O', name: 'Epoxide Ring', category: 'ring' },
 
-  // Heteroatoms & Halogens (10)
+  // Heteroatoms, Halogens & Isotopes (14)
   { id: 'C', label: 'C', formulaTag: 'C', name: 'Carbon', category: 'atom' },
   { id: 'N', label: 'N', formulaTag: 'N', name: 'Nitrogen', category: 'atom' },
   { id: 'O', label: 'O', formulaTag: 'O', name: 'Oxygen', category: 'atom' },
   { id: 'SH', label: '-SH', formulaTag: 'SH', name: 'Sulfur / Thiol', category: 'atom' },
   { id: 'P', label: 'P', formulaTag: 'P', name: 'Phosphorus', category: 'atom' },
+  { id: 'B', label: 'B', formulaTag: 'B', name: 'Boron', category: 'atom' },
+  { id: 'Si', label: 'Si', formulaTag: 'Si', name: 'Silicon', category: 'atom' },
+  { id: 'Se', label: 'Se', formulaTag: 'Se', name: 'Selenium', category: 'atom' },
   { id: 'F', label: '-F', formulaTag: 'F', name: 'Fluorine', category: 'atom' },
   { id: 'Cl', label: '-Cl', formulaTag: 'Cl', name: 'Chlorine', category: 'atom' },
   { id: 'Br', label: '-Br', formulaTag: 'Br', name: 'Bromine', category: 'atom' },
   { id: 'I', label: '-I', formulaTag: 'I', name: 'Iodine', category: 'atom' },
   { id: 'H', label: 'H', formulaTag: 'H', name: 'Hydrogen', category: 'atom' },
+  { id: 'D', label: 'D (²H)', formulaTag: 'D', name: 'Deuterium', category: 'atom' },
 ];
 
 export function attachBuilderPiece(
@@ -991,9 +1024,9 @@ export function attachBuilderPiece(
     anchor = atoms.find((a) => a.element === 'C') ?? atoms[0];
   }
 
-  // If clicking a Hydrogen to attach a heavier group, automatically replace that Hydrogen on its parent!
+  // If clicking a Hydrogen/Deuterium to attach a heavier group, automatically replace that Hydrogen on its parent!
   let replacedDirection: Vec3 | null = null;
-  if (anchor.element === 'H' && pieceId !== 'H') {
+  if ((anchor.element === 'H' || anchor.element === 'D') && pieceId !== 'H' && pieceId !== 'D') {
     const parentBond = bonds.find(
       (b) => b.fromId === anchor!.id || b.toId === anchor!.id,
     );
@@ -1024,10 +1057,13 @@ export function attachBuilderPiece(
 
   const maxVal = getStandardValence(anchor.element);
   const singleBondOnlyPieces = new Set([
-    'H', 'Cl', 'Br', 'F', 'I', 'OH', 'NH2', 'SH', 'CH3', 'C2H5', 'PROPYL',
-    'ISOPROPYL', 'TBUTYL', 'CHO', 'COOH', 'ESTER', 'AMIDE', 'NO2', 'CN',
-    'OCH3', 'VINYL', 'ETHYNYL', 'ACETYL', 'PHENYL', 'CYCLOHEXYL',
-    'CYCLOPENTYL', 'CYCLOPROPYL', 'PYRIDYL', 'EPOXIDE',
+    'H', 'D', 'Cl', 'Br', 'F', 'I', 'OH', 'NH2', 'NME2', 'SH', 'CH3', 'C2H5', 'PROPYL',
+    'ISOPROPYL', 'ISOBUTYL', 'TBUTYL', 'CHO', 'COOH', 'ESTER', 'AMIDE', 'NO2', 'CN',
+    'OCH3', 'CF3', 'SO3H', 'VINYL', 'ALLYL', 'ETHYNYL', 'ACETYL', 'PHENYL', 'BIPHENYL_GRP',
+    'CYCLOHEXYL', 'CYCLOPENTYL', 'CYCLOBUTYL', 'CYCLOPROPYL', 'PYRIDYL', 'FURYL', 'THIENYL', 'EPOXIDE',
+    'NAPHTHYL', 'BENZOCYCLOBUTENYL', 'INDANYL', 'INDOLYL', 'NORBORNYL', 'NORBORNENYL',
+    'BICYCLO_222', 'BICYCLO_111', 'BICYCLO_110', 'DECALIN', 'HYDRINDANE',
+    'OXABICYCLO', 'ADAMANTYL', 'SPIROPENTYL',
   ]);
   const effectiveOrder: 1 | 2 | 3 = singleBondOnlyPieces.has(pieceId)
     ? 1
@@ -1542,14 +1578,490 @@ export function attachBuilderPiece(
       addImplicitH(c2, u, 2);
       break;
     }
+    case 'CF3': {
+      const c = addAtom('C', offset(anchor, dir, 1.52));
+      addBond(anchor.id, c.id, 1, requestedStereo);
+      for (let i = 0; i < 3; i++) {
+        const phi = (i * 2 * Math.PI) / 3 + 0.3;
+        const fDir = normalizeVec({
+          x: dir.x * 0.34 + (u.x * Math.cos(phi) + v.x * Math.sin(phi)) * 0.94,
+          y: dir.y * 0.34 + (u.y * Math.cos(phi) + v.y * Math.sin(phi)) * 0.94,
+          z: dir.z * 0.34 + (u.z * Math.cos(phi) + v.z * Math.sin(phi)) * 0.94,
+        });
+        addBond(c.id, addAtom('F', offset(c, fDir, 1.35)).id, 1);
+      }
+      break;
+    }
+    case 'SO3H': {
+      const s = addAtom('S', offset(anchor, dir, 1.78));
+      addBond(anchor.id, s.id, 1, requestedStereo);
+      const o1Dir = normalizeVec({ x: dir.x * 0.34 + u.x * 0.94, y: dir.y * 0.34 + u.y * 0.94, z: dir.z * 0.34 + u.z * 0.94 });
+      const o2Dir = normalizeVec({ x: dir.x * 0.34 - u.x * 0.47 + v.x * 0.81, y: dir.y * 0.34 - u.y * 0.47 + v.y * 0.81, z: dir.z * 0.34 - u.z * 0.47 + v.z * 0.81 });
+      const o3Dir = normalizeVec({ x: dir.x * 0.34 - u.x * 0.47 - v.x * 0.81, y: dir.y * 0.34 - u.y * 0.47 - v.y * 0.81, z: dir.z * 0.34 - u.z * 0.47 - v.z * 0.81 });
+      addBond(s.id, addAtom('O', offset(s, o1Dir, 1.44)).id, 2);
+      addBond(s.id, addAtom('O', offset(s, o2Dir, 1.44)).id, 2);
+      const o3 = addAtom('O', offset(s, o3Dir, 1.56));
+      addBond(s.id, o3.id, 1);
+      addBond(o3.id, addAtom('H', offset(o3, dir, 0.97)).id, 1);
+      break;
+    }
+    case 'NME2': {
+      const n = addAtom('N', offset(anchor, dir, 1.47));
+      addBond(anchor.id, n.id, 1, requestedStereo);
+      const m1Dir = normalizeVec({ x: dir.x * 0.35 + u.x * 0.82 + v.x * 0.45, y: dir.y * 0.35 + u.y * 0.82 + v.y * 0.45, z: dir.z * 0.35 + u.z * 0.82 + v.z * 0.45 });
+      const m2Dir = normalizeVec({ x: dir.x * 0.35 - u.x * 0.82 + v.x * 0.45, y: dir.y * 0.35 - u.y * 0.82 + v.y * 0.45, z: dir.z * 0.35 - u.z * 0.82 + v.z * 0.45 });
+      const c1 = addAtom('C', offset(n, m1Dir, 1.46));
+      const c2 = addAtom('C', offset(n, m2Dir, 1.46));
+      addBond(n.id, c1.id, 1);
+      addBond(n.id, c2.id, 1);
+      addImplicitH(c1, m1Dir, 3);
+      addImplicitH(c2, m2Dir, 3);
+      break;
+    }
+    case 'ISOBUTYL': {
+      const c1 = addAtom('C', offset(anchor, dir, 1.54));
+      addBond(anchor.id, c1.id, 1, requestedStereo);
+      const d2 = normalizeVec({ x: dir.x * 0.35 + u.x * 0.93, y: dir.y * 0.35 + u.y * 0.93, z: dir.z * 0.35 + u.z * 0.93 });
+      const c2 = addAtom('C', offset(c1, d2, 1.54));
+      addBond(c1.id, c2.id, 1);
+      addImplicitH(c1, dir, 2);
+      const m1Dir = normalizeVec({ x: d2.x * 0.34 + v.x * 0.82 + u.x * 0.45, y: d2.y * 0.34 + v.y * 0.82 + u.y * 0.45, z: d2.z * 0.34 + v.z * 0.82 + u.z * 0.45 });
+      const m2Dir = normalizeVec({ x: d2.x * 0.34 - v.x * 0.82 + u.x * 0.45, y: d2.y * 0.34 - v.y * 0.82 + u.y * 0.45, z: d2.z * 0.34 - v.z * 0.82 + u.z * 0.45 });
+      const m1 = addAtom('C', offset(c2, m1Dir, 1.54));
+      const m2 = addAtom('C', offset(c2, m2Dir, 1.54));
+      addBond(c2.id, m1.id, 1);
+      addBond(c2.id, m2.id, 1);
+      addBond(c2.id, addAtom('H', offset(c2, dir, 1.09)).id, 1);
+      addImplicitH(m1, m1Dir, 3);
+      addImplicitH(m2, m2Dir, 3);
+      break;
+    }
+    case 'ALLYL': {
+      const c1 = addAtom('C', offset(anchor, dir, 1.54));
+      addBond(anchor.id, c1.id, 1, requestedStereo);
+      addImplicitH(c1, dir, 2);
+      const c2Dir = normalizeVec({ x: dir.x * 0.35 + u.x * 0.93, y: dir.y * 0.35 + u.y * 0.93, z: dir.z * 0.35 + u.z * 0.93 });
+      const c2 = addAtom('C', offset(c1, c2Dir, 1.5));
+      addBond(c1.id, c2.id, 1);
+      const c3Dir = normalizeVec({ x: dir.x * 0.9 - u.x * 0.42, y: dir.y * 0.9 - u.y * 0.42, z: dir.z * 0.9 - u.z * 0.42 });
+      const c3 = addAtom('C', offset(c2, c3Dir, 1.34));
+      addBond(c2.id, c3.id, 2);
+      addBond(c2.id, addAtom('H', offset(c2, u, 1.09)).id, 1);
+      addImplicitH(c3, c3Dir, 2);
+      break;
+    }
+    case 'CYCLOBUTYL': {
+      const r = 1.09;
+      const centerPos = offset(anchor, dir, 1.54 + r);
+      const ringCarbons: Atom3D[] = [];
+      for (let i = 0; i < 4; i++) {
+        const angle = (i * Math.PI) / 2 + Math.PI;
+        const pucker = i % 2 === 0 ? 0.16 : -0.16;
+        const radial = {
+          x: dir.x * Math.cos(angle) + u.x * Math.sin(angle),
+          y: dir.y * Math.cos(angle) + u.y * Math.sin(angle),
+          z: dir.z * Math.cos(angle) + u.z * Math.sin(angle),
+        };
+        const pos = {
+          x: centerPos.x + radial.x * r + v.x * pucker,
+          y: centerPos.y + radial.y * r + v.y * pucker,
+          z: centerPos.z + radial.z * r + v.z * pucker,
+        };
+        const c = addAtom('C', pos);
+        ringCarbons.push(c);
+        if (i === 0) {
+          addBond(c.id, addAtom('H', offset(c, v, 1.09)).id, 1);
+        } else {
+          addImplicitH(c, radial, 2);
+        }
+      }
+      addBond(anchor.id, ringCarbons[0].id, 1, requestedStereo);
+      for (let i = 0; i < 4; i++) {
+        addBond(ringCarbons[i].id, ringCarbons[(i + 1) % 4].id, 1);
+      }
+      break;
+    }
+    case 'FURYL': {
+      const r = 1.18;
+      const centerPos = offset(anchor, dir, 1.48 + r);
+      const ringAtoms: Atom3D[] = [];
+      for (let i = 0; i < 5; i++) {
+        const angle = (i * 2 * Math.PI) / 5 + Math.PI;
+        const radial = {
+          x: dir.x * Math.cos(angle) + u.x * Math.sin(angle),
+          y: dir.y * Math.cos(angle) + u.y * Math.sin(angle),
+          z: dir.z * Math.cos(angle) + u.z * Math.sin(angle),
+        };
+        const el = i === 1 ? 'O' : 'C';
+        const atom = addAtom(el, offset(centerPos, radial, r));
+        ringAtoms.push(atom);
+        if (i > 0 && el === 'C') {
+          addBond(atom.id, addAtom('H', offset(atom, radial, 1.09)).id, 1);
+        }
+      }
+      addBond(anchor.id, ringAtoms[0].id, 1, requestedStereo);
+      // C0-O1(1), O1-C2(1), C2=C3(2), C3-C4(1), C4=C0(2)
+      addBond(ringAtoms[0].id, ringAtoms[1].id, 1);
+      addBond(ringAtoms[1].id, ringAtoms[2].id, 1);
+      addBond(ringAtoms[2].id, ringAtoms[3].id, 2);
+      addBond(ringAtoms[3].id, ringAtoms[4].id, 1);
+      addBond(ringAtoms[4].id, ringAtoms[0].id, 2);
+      break;
+    }
+    case 'THIENYL': {
+      const r = 1.24;
+      const centerPos = offset(anchor, dir, 1.48 + r);
+      const ringAtoms: Atom3D[] = [];
+      for (let i = 0; i < 5; i++) {
+        const angle = (i * 2 * Math.PI) / 5 + Math.PI;
+        const radial = {
+          x: dir.x * Math.cos(angle) + u.x * Math.sin(angle),
+          y: dir.y * Math.cos(angle) + u.y * Math.sin(angle),
+          z: dir.z * Math.cos(angle) + u.z * Math.sin(angle),
+        };
+        const el = i === 1 ? 'S' : 'C';
+        const atom = addAtom(el, offset(centerPos, radial, r));
+        ringAtoms.push(atom);
+        if (i > 0 && el === 'C') {
+          addBond(atom.id, addAtom('H', offset(atom, radial, 1.09)).id, 1);
+        }
+      }
+      addBond(anchor.id, ringAtoms[0].id, 1, requestedStereo);
+      addBond(ringAtoms[0].id, ringAtoms[1].id, 1);
+      addBond(ringAtoms[1].id, ringAtoms[2].id, 1);
+      addBond(ringAtoms[2].id, ringAtoms[3].id, 2);
+      addBond(ringAtoms[3].id, ringAtoms[4].id, 1);
+      addBond(ringAtoms[4].id, ringAtoms[0].id, 2);
+      break;
+    }
+    case 'NAPHTHYL':
+    case 'BENZOCYCLOBUTENYL':
+    case 'INDANYL':
+    case 'INDOLYL':
+    case 'BIPHENYL_GRP':
+    case 'NORBORNYL':
+    case 'NORBORNENYL':
+    case 'OXABICYCLO':
+    case 'BICYCLO_222':
+    case 'BICYCLO_111':
+    case 'BICYCLO_110':
+    case 'DECALIN':
+    case 'HYDRINDANE':
+    case 'ADAMANTYL':
+    case 'SPIROPENTYL': {
+      // Build canonical 3D bicyclic/fused/spiro skeleton in local (dx along dir, dy along u, dz along v), with attachIdx at (0,0,0)
+      type SkelNode = { el: string; lx: number; ly: number; lz: number; hCount: number };
+      type SkelEdge = [number, number, (1 | 2 | 3)?];
+      type SkelSpec = { nodes: SkelNode[]; edges: SkelEdge[]; attachIdx: number };
+
+      const getBicycloSpec = (): SkelSpec => {
+        if (pieceId === 'NAPHTHYL') {
+          return {
+            attachIdx: 0,
+            nodes: [
+              { el: 'C', lx: 0.0, ly: 0.0, lz: 0.0, hCount: 0 },
+              { el: 'C', lx: 0.7, ly: 1.2124, lz: 0.0, hCount: 1 },
+              { el: 'C', lx: 2.1, ly: 1.2124, lz: 0.0, hCount: 0 },
+              { el: 'C', lx: 2.8, ly: 0.0, lz: 0.0, hCount: 0 },
+              { el: 'C', lx: 2.1, ly: -1.2124, lz: 0.0, hCount: 1 },
+              { el: 'C', lx: 0.7, ly: -1.2124, lz: 0.0, hCount: 1 },
+              { el: 'C', lx: 2.8, ly: 2.4249, lz: 0.0, hCount: 1 },
+              { el: 'C', lx: 4.2, ly: 2.4249, lz: 0.0, hCount: 1 },
+              { el: 'C', lx: 4.9, ly: 1.2124, lz: 0.0, hCount: 1 },
+              { el: 'C', lx: 4.2, ly: 0.0, lz: 0.0, hCount: 1 },
+            ],
+            edges: [
+              [0, 1, 2], [1, 2, 1], [2, 3, 2], [3, 4, 1], [4, 5, 2], [5, 0, 1],
+              [2, 6, 1], [6, 7, 2], [7, 8, 1], [8, 9, 2], [9, 3, 1],
+            ],
+          };
+        }
+        if (pieceId === 'BENZOCYCLOBUTENYL') {
+          return {
+            attachIdx: 0,
+            nodes: [
+              { el: 'C', lx: 0.0, ly: 0.0, lz: 0.0, hCount: 0 },
+              { el: 'C', lx: 0.7, ly: 1.2124, lz: 0.0, hCount: 1 },
+              { el: 'C', lx: 2.1, ly: 1.2124, lz: 0.0, hCount: 0 },
+              { el: 'C', lx: 2.8, ly: 0.0, lz: 0.0, hCount: 0 },
+              { el: 'C', lx: 2.1, ly: -1.2124, lz: 0.0, hCount: 1 },
+              { el: 'C', lx: 0.7, ly: -1.2124, lz: 0.0, hCount: 1 },
+              { el: 'C', lx: 3.44, ly: 1.98, lz: 0.0, hCount: 2 },
+              { el: 'C', lx: 4.14, ly: 0.76, lz: 0.0, hCount: 2 },
+            ],
+            edges: [
+              [0, 1, 2], [1, 2, 1], [2, 3, 2], [3, 4, 1], [4, 5, 2], [5, 0, 1],
+              [2, 6, 1], [6, 7, 1], [7, 3, 1],
+            ],
+          };
+        }
+        if (pieceId === 'INDANYL') {
+          return {
+            attachIdx: 0,
+            nodes: [
+              { el: 'C', lx: 0.0, ly: 0.0, lz: 0.0, hCount: 0 },
+              { el: 'C', lx: 0.7, ly: 1.2124, lz: 0.0, hCount: 1 },
+              { el: 'C', lx: 2.1, ly: 1.2124, lz: 0.0, hCount: 0 },
+              { el: 'C', lx: 2.8, ly: 0.0, lz: 0.0, hCount: 0 },
+              { el: 'C', lx: 2.1, ly: -1.2124, lz: 0.0, hCount: 1 },
+              { el: 'C', lx: 0.7, ly: -1.2124, lz: 0.0, hCount: 1 },
+              { el: 'C', lx: 3.35, ly: 2.05, lz: 0.14, hCount: 2 },
+              { el: 'C', lx: 4.62, ly: 1.25, lz: -0.22, hCount: 2 },
+              { el: 'C', lx: 4.05, ly: -0.14, lz: 0.14, hCount: 2 },
+            ],
+            edges: [
+              [0, 1, 2], [1, 2, 1], [2, 3, 2], [3, 4, 1], [4, 5, 2], [5, 0, 1],
+              [2, 6, 1], [6, 7, 1], [7, 8, 1], [8, 3, 1],
+            ],
+          };
+        }
+        if (pieceId === 'INDOLYL') {
+          return {
+            attachIdx: 0,
+            nodes: [
+              { el: 'C', lx: 0.0, ly: 0.0, lz: 0.0, hCount: 0 },
+              { el: 'C', lx: 0.7, ly: 1.2124, lz: 0.0, hCount: 1 },
+              { el: 'C', lx: 2.1, ly: 1.2124, lz: 0.0, hCount: 0 },
+              { el: 'C', lx: 2.8, ly: 0.0, lz: 0.0, hCount: 0 },
+              { el: 'C', lx: 2.1, ly: -1.2124, lz: 0.0, hCount: 1 },
+              { el: 'C', lx: 0.7, ly: -1.2124, lz: 0.0, hCount: 1 },
+              { el: 'N', lx: 3.28, ly: 1.98, lz: 0.0, hCount: 1 },
+              { el: 'C', lx: 4.5, ly: 1.3, lz: 0.0, hCount: 1 },
+              { el: 'C', lx: 4.2, ly: -0.04, lz: 0.0, hCount: 1 },
+            ],
+            edges: [
+              [0, 1, 2], [1, 2, 1], [2, 3, 2], [3, 4, 1], [4, 5, 2], [5, 0, 1],
+              [2, 6, 1], [6, 7, 1], [7, 8, 2], [8, 3, 1],
+            ],
+          };
+        }
+        if (pieceId === 'BIPHENYL_GRP') {
+          return {
+            attachIdx: 0,
+            nodes: [
+              { el: 'C', lx: 0.0, ly: 0.0, lz: 0.0, hCount: 0 },
+              { el: 'C', lx: 0.7, ly: 1.2124, lz: 0.0, hCount: 1 },
+              { el: 'C', lx: 2.1, ly: 1.2124, lz: 0.0, hCount: 1 },
+              { el: 'C', lx: 2.8, ly: 0.0, lz: 0.0, hCount: 0 },
+              { el: 'C', lx: 2.1, ly: -1.2124, lz: 0.0, hCount: 1 },
+              { el: 'C', lx: 0.7, ly: -1.2124, lz: 0.0, hCount: 1 },
+              { el: 'C', lx: 4.28, ly: 0.0, lz: 0.0, hCount: 0 },
+              { el: 'C', lx: 4.98, ly: 0.901, lz: 0.811, hCount: 1 },
+              { el: 'C', lx: 6.38, ly: 0.901, lz: 0.811, hCount: 1 },
+              { el: 'C', lx: 7.08, ly: 0.0, lz: 0.0, hCount: 1 },
+              { el: 'C', lx: 6.38, ly: -0.901, lz: -0.811, hCount: 1 },
+              { el: 'C', lx: 4.98, ly: -0.901, lz: -0.811, hCount: 1 },
+            ],
+            edges: [
+              [0, 1, 2], [1, 2, 1], [2, 3, 2], [3, 4, 1], [4, 5, 2], [5, 0, 1],
+              [3, 6, 1],
+              [6, 7, 2], [7, 8, 1], [8, 9, 2], [9, 10, 1], [10, 11, 2], [11, 6, 1],
+            ],
+          };
+        }
+        if (pieceId === 'ADAMANTYL') {
+          return {
+            attachIdx: 0,
+            nodes: [
+              { el: 'C', lx: 0.0, ly: 0.0, lz: 0.0, hCount: 0 }, // 0: A0 bridgehead (attach)
+              { el: 'C', lx: 0.51, ly: 1.26, lz: 0.73, hCount: 2 }, // 1: M0
+              { el: 'C', lx: 0.51, ly: -1.26, lz: 0.73, hCount: 2 }, // 2: M2
+              { el: 'C', lx: 0.51, ly: 0.0, lz: -1.45, hCount: 2 }, // 3: M4
+              { el: 'C', lx: 2.06, ly: 1.26, lz: 0.73, hCount: 1 }, // 4: A1
+              { el: 'C', lx: 2.06, ly: -1.26, lz: 0.73, hCount: 1 }, // 5: A2
+              { el: 'C', lx: 2.06, ly: 0.0, lz: -1.45, hCount: 1 }, // 6: A3
+              { el: 'C', lx: 2.57, ly: 0.0, lz: 1.45, hCount: 2 }, // 7: M5
+              { el: 'C', lx: 2.57, ly: 1.26, lz: -0.73, hCount: 2 }, // 8: M3
+              { el: 'C', lx: 2.57, ly: -1.26, lz: -0.73, hCount: 2 }, // 9: M1
+            ],
+            edges: [
+              [0, 1], [0, 2], [0, 3],
+              [1, 4], [2, 5], [3, 6],
+              [4, 7], [5, 7],
+              [4, 8], [6, 8],
+              [5, 9], [6, 9],
+            ],
+          };
+        }
+        if (pieceId === 'NORBORNYL' || pieceId === 'NORBORNENYL' || pieceId === 'OXABICYCLO') {
+          const apexEl = pieceId === 'OXABICYCLO' ? 'O' : 'C';
+          const isAlkene = pieceId === 'NORBORNENYL';
+          return {
+            attachIdx: 0,
+            nodes: [
+              { el: 'C', lx: 0.0, ly: 0.0, lz: 0.0, hCount: 1 }, // 0: C2 (attach)
+              { el: 'C', lx: 0.0, ly: 0.0, lz: 1.54, hCount: 2 }, // 1: C3
+              { el: 'C', lx: 0.92, ly: -1.16, lz: -0.22, hCount: 1 }, // 2: C1 bridgehead
+              { el: 'C', lx: 0.92, ly: -1.16, lz: 1.76, hCount: 1 }, // 3: C4 bridgehead
+              { el: 'C', lx: 0.25, ly: -2.42, lz: isAlkene ? 0.1 : 0.0, hCount: isAlkene ? 1 : 2 }, // 4: C6
+              { el: 'C', lx: 0.25, ly: -2.42, lz: isAlkene ? 1.44 : 1.54, hCount: isAlkene ? 1 : 2 }, // 5: C5
+              { el: apexEl, lx: 2.02, ly: -1.16, lz: 0.77, hCount: apexEl === 'O' ? 0 : 2 }, // 6: C7 / O7 apex
+            ],
+            edges: [
+              [0, 1], [0, 2], [1, 3], [2, 4], [3, 5], [4, 5, isAlkene ? 2 : 1], [2, 6], [3, 6],
+            ],
+          };
+        }
+        if (pieceId === 'BICYCLO_222') {
+          return {
+            attachIdx: 0,
+            nodes: [
+              { el: 'C', lx: 0.0, ly: 0.0, lz: 0.0, hCount: 1 }, // 0: C2 (attach)
+              { el: 'C', lx: 0.0, ly: 0.0, lz: 1.54, hCount: 2 }, // 1: C3
+              { el: 'C', lx: 0.85, ly: -1.24, lz: -0.35, hCount: 1 }, // 2: C1 bridgehead
+              { el: 'C', lx: 0.85, ly: -1.24, lz: 1.89, hCount: 1 }, // 3: C4 bridgehead
+              { el: 'C', lx: 0.22, ly: -2.35, lz: 0.0, hCount: 2 }, // 4: C6
+              { el: 'C', lx: 0.22, ly: -2.35, lz: 1.54, hCount: 2 }, // 5: C5
+              { el: 'C', lx: 2.12, ly: -1.24, lz: 0.0, hCount: 2 }, // 6: C7
+              { el: 'C', lx: 2.12, ly: -1.24, lz: 1.54, hCount: 2 }, // 7: C8
+            ],
+            edges: [
+              [0, 1], [0, 2], [1, 3], [2, 4], [3, 5], [4, 5], [2, 6], [3, 7], [6, 7],
+            ],
+          };
+        }
+        if (pieceId === 'BICYCLO_111') {
+          return {
+            attachIdx: 0,
+            nodes: [
+              { el: 'C', lx: 0.0, ly: 0.0, lz: 0.0, hCount: 0 }, // 0: C1 bridgehead (attach)
+              { el: 'C', lx: 1.87, ly: 0.0, lz: 0.0, hCount: 1 }, // 1: C3 bridgehead
+              { el: 'C', lx: 0.935, ly: 1.25, lz: 0.0, hCount: 2 }, // 2: C2
+              { el: 'C', lx: 0.935, ly: -0.625, lz: 1.08, hCount: 2 }, // 3: C4
+              { el: 'C', lx: 0.935, ly: -0.625, lz: -1.08, hCount: 2 }, // 4: C5
+            ],
+            edges: [
+              [0, 2], [2, 1], [0, 3], [3, 1], [0, 4], [4, 1],
+            ],
+          };
+        }
+        if (pieceId === 'BICYCLO_110') {
+          return {
+            attachIdx: 0,
+            nodes: [
+              { el: 'C', lx: 0.0, ly: 0.0, lz: 0.0, hCount: 0 }, // 0: C1 bridgehead (attach)
+              { el: 'C', lx: 1.50, ly: 0.0, lz: 0.0, hCount: 1 }, // 1: C3 bridgehead
+              { el: 'C', lx: 0.75, ly: 1.08, lz: 0.72, hCount: 2 }, // 2: C2 wing
+              { el: 'C', lx: 0.75, ly: -1.08, lz: 0.72, hCount: 2 }, // 3: C4 wing
+            ],
+            edges: [
+              [0, 1], [0, 2], [1, 2], [0, 3], [1, 3],
+            ],
+          };
+        }
+        if (pieceId === 'DECALIN') {
+          return {
+            attachIdx: 0,
+            nodes: [
+              { el: 'C', lx: 0.0, ly: 0.0, lz: 0.0, hCount: 1 }, // 0: C2 (attach)
+              { el: 'C', lx: 1.26, ly: 0.72, lz: 0.35, hCount: 2 }, // 1: C1
+              { el: 'C', lx: 2.52, ly: 0.0, lz: -0.15, hCount: 1 }, // 2: C8a bridgehead
+              { el: 'C', lx: 2.52, ly: -1.45, lz: 0.35, hCount: 1 }, // 3: C4a bridgehead
+              { el: 'C', lx: 1.26, ly: -2.18, lz: -0.15, hCount: 2 }, // 4: C4
+              { el: 'C', lx: 0.0, ly: -1.45, lz: 0.35, hCount: 2 }, // 5: C3
+              { el: 'C', lx: 3.78, ly: 0.72, lz: 0.35, hCount: 2 }, // 6: C8
+              { el: 'C', lx: 5.04, ly: 0.0, lz: -0.15, hCount: 2 }, // 7: C7
+              { el: 'C', lx: 5.04, ly: -1.45, lz: 0.35, hCount: 2 }, // 8: C6
+              { el: 'C', lx: 3.78, ly: -2.18, lz: -0.15, hCount: 2 }, // 9: C5
+            ],
+            edges: [
+              [0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 0],
+              [2, 6], [6, 7], [7, 8], [8, 9], [9, 3],
+            ],
+          };
+        }
+        if (pieceId === 'HYDRINDANE') {
+          return {
+            attachIdx: 0,
+            nodes: [
+              { el: 'C', lx: 0.0, ly: 0.0, lz: 0.0, hCount: 1 }, // 0: C5 (attach)
+              { el: 'C', lx: 1.26, ly: 0.72, lz: 0.32, hCount: 2 }, // 1: C4
+              { el: 'C', lx: 2.52, ly: 0.0, lz: -0.12, hCount: 1 }, // 2: C3a bridgehead
+              { el: 'C', lx: 2.52, ly: -1.45, lz: 0.32, hCount: 1 }, // 3: C7a bridgehead
+              { el: 'C', lx: 1.26, ly: -2.18, lz: -0.12, hCount: 2 }, // 4: C7
+              { el: 'C', lx: 0.0, ly: -1.45, lz: 0.32, hCount: 2 }, // 5: C6
+              { el: 'C', lx: 3.92, ly: 0.42, lz: 0.12, hCount: 2 }, // 6: C3
+              { el: 'C', lx: 4.72, ly: -0.72, lz: -0.15, hCount: 2 }, // 7: C2
+              { el: 'C', lx: 3.92, ly: -1.88, lz: 0.25, hCount: 2 }, // 8: C1
+            ],
+            edges: [
+              [0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 0],
+              [2, 6], [6, 7], [7, 8], [8, 3],
+            ],
+          };
+        }
+        // SPIROPENTYL
+        return {
+          attachIdx: 0,
+          nodes: [
+            { el: 'C', lx: 0.0, ly: 0.0, lz: 0.0, hCount: 1 }, // 0: C1 (attach)
+            { el: 'C', lx: 1.31, ly: 0.75, lz: 0.0, hCount: 2 }, // 1: C2
+            { el: 'C', lx: 1.31, ly: -0.75, lz: 0.0, hCount: 0 }, // 2: C3 spiro atom
+            { el: 'C', lx: 2.62, ly: -0.75, lz: 0.75, hCount: 2 }, // 3: C4 (orthogonal ring)
+            { el: 'C', lx: 2.62, ly: -0.75, lz: -0.75, hCount: 2 }, // 4: C5 (orthogonal ring)
+          ],
+          edges: [
+            [0, 1], [1, 2], [2, 0], [2, 3], [3, 4], [4, 2],
+          ],
+        };
+      };
+
+      const spec = getBicycloSpec();
+      const basePos = offset(anchor, dir, 1.54);
+      const cageAtoms = spec.nodes.map((n) =>
+        addAtom(n.el, {
+          x: basePos.x + dir.x * n.lx + u.x * n.ly + v.x * n.lz,
+          y: basePos.y + dir.y * n.lx + u.y * n.ly + v.y * n.lz,
+          z: basePos.z + dir.z * n.lx + u.z * n.ly + v.z * n.lz,
+        }),
+      );
+      addBond(anchor.id, cageAtoms[spec.attachIdx].id, 1, requestedStereo);
+      for (const [i, j, edgeOrder] of spec.edges) {
+        addBond(cageAtoms[i].id, cageAtoms[j].id, edgeOrder ?? 1);
+      }
+
+      // Compute cage centroid for clean outward H vector placement
+      const centroid = cageAtoms.reduce(
+        (acc, a) => ({ x: acc.x + a.x, y: acc.y + a.y, z: acc.z + a.z }),
+        { x: 0, y: 0, z: 0 },
+      );
+      centroid.x /= cageAtoms.length;
+      centroid.y /= cageAtoms.length;
+      centroid.z /= cageAtoms.length;
+
+      for (let i = 0; i < spec.nodes.length; i++) {
+        const hNeed = spec.nodes[i].hCount;
+        if (hNeed <= 0) continue;
+        const host = cageAtoms[i];
+        const outDir = normalizeVec({
+          x: host.x - centroid.x,
+          y: host.y - centroid.y,
+          z: host.z - centroid.z,
+        });
+        if (hNeed === 1) {
+          addBond(host.id, addAtom('H', offset(host, outDir, 1.09)).id, 1);
+        } else {
+          addImplicitH(host, outDir, hNeed);
+        }
+      }
+      break;
+    }
     default: {
-      // Individual atom: C, Cl, Br, F, I, O, N, H
+      // Individual atom: C, Cl, Br, F, I, O, N, S/SH, P, B, Si, Se, H, D
       const el = pieceId;
       const len = idealBondLength(anchor.element, el, effectiveOrder);
       const atom = addAtom(el, offset(anchor, dir, len));
       addBond(anchor.id, atom.id, effectiveOrder, requestedStereo);
       const remainingH = Math.max(0, getStandardValence(el) - effectiveOrder);
-      if (el !== 'H' && el !== 'Cl' && el !== 'Br' && el !== 'F' && el !== 'I' && remainingH > 0) {
+      if (
+        el !== 'H' &&
+        el !== 'D' &&
+        el !== 'Cl' &&
+        el !== 'Br' &&
+        el !== 'F' &&
+        el !== 'I' &&
+        remainingH > 0
+      ) {
         addImplicitH(atom, dir, remainingH);
       }
       break;
@@ -1673,10 +2185,25 @@ export function deleteAtomFromMolecule(
   molecule: Molecule3D,
   atomId: number,
 ): Molecule3D {
-  if (molecule.atoms.length <= 1) return molecule;
-  const remainingAtoms = molecule.atoms.filter((a) => a.id !== atomId);
+  return deleteAtomsFromMolecule(molecule, [atomId]);
+}
+
+/**
+ * Batch-deletes multiple selected atoms in a single undoable step, cleaning up incident bonds and constraints.
+ */
+export function deleteAtomsFromMolecule(
+  molecule: Molecule3D,
+  atomIds: number[],
+): Molecule3D {
+  if (atomIds.length === 0 || molecule.atoms.length <= 1) return molecule;
+  const deleteSet = new Set(atomIds);
+  const remainingAtoms = molecule.atoms.filter((a) => !deleteSet.has(a.id));
+  if (remainingAtoms.length === 0) {
+    // Keep at least one atom so the 3D builder stage always has an active nucleus
+    return molecule;
+  }
   const remainingBonds = molecule.bonds.filter(
-    (b) => b.fromId !== atomId && b.toId !== atomId,
+    (b) => !deleteSet.has(b.fromId) && !deleteSet.has(b.toId),
   );
   const centered = centerAtoms(remainingAtoms);
   const { annotatedAtoms, summary } = analyzeLocalStereochemistry(
@@ -1697,6 +2224,502 @@ export function deleteAtomFromMolecule(
     constraints: nextConstraints,
     formula: summary.formula,
     molecularWeight: summary.molecularWeight,
+    symmetryPlanes: [],
+    source: 'BUILDER',
+  };
+}
+
+export type BridgeMode =
+  | 'bond'
+  | 'ch2-bridge'
+  | 'ch2ch2-bridge'
+  | 'o-bridge'
+  | 'nh-bridge'
+  | 'chch-bridge'
+  | 'ch2x3-bridge'
+  | 'ch2x4-bridge'
+  | 'benzo-fuse';
+
+/**
+ * Connects any two selected atoms with a direct covalent bond (forming a ring or fused bicyclic core),
+ * inserts a 3D arched bridge (-CH2-, -CH2CH2-, -CH=CH-, -O-, -NH-), or fuses an entire 5-, 6-, or aromatic
+ * benzene ring onto two ortho atoms (e.g., Benzene -> Naphthalene / Tetralin / Indane).
+ */
+export function connectOrBridgeAtoms(
+  molecule: Molecule3D,
+  atomAId: number,
+  atomBId: number,
+  mode: BridgeMode = 'bond',
+  order: 1 | 2 | 3 = 1,
+): Molecule3D {
+  if (atomAId === atomBId) return molecule;
+  let atoms = molecule.atoms.map((a) => ({ ...a }));
+  let bonds = molecule.bonds.map((b) => ({ ...b }));
+
+  const atomA = atoms.find((a) => a.id === atomAId);
+  const atomB = atoms.find((a) => a.id === atomBId);
+  if (!atomA || !atomB) return molecule;
+
+  const trimHydrogensForBonds = (hostId: number, neededOrder: number) => {
+    const usedVal = () =>
+      bonds
+        .filter((b) => b.fromId === hostId || b.toId === hostId)
+        .reduce((sum, b) => sum + b.order, 0);
+    const host = atoms.find((a) => a.id === hostId);
+    if (!host) return;
+    const maxVal = getStandardValence(host.element);
+    while (usedVal() + neededOrder > maxVal) {
+      const hBond = bonds.find((b) => {
+        if (b.fromId !== hostId && b.toId !== hostId) return false;
+        const otherId = b.fromId === hostId ? b.toId : b.fromId;
+        return atoms.find((a) => a.id === otherId)?.element === 'H';
+      });
+      if (!hBond) break;
+      const hId = hBond.fromId === hostId ? hBond.toId : hBond.fromId;
+      atoms = atoms.filter((a) => a.id !== hId);
+      bonds = bonds.filter((b) => b.fromId !== hId && b.toId !== hId);
+    }
+  };
+
+  if (mode === 'bond') {
+    const existingIdx = bonds.findIndex(
+      (b) =>
+        (b.fromId === atomAId && b.toId === atomBId) ||
+        (b.fromId === atomBId && b.toId === atomAId),
+    );
+    if (existingIdx !== -1) {
+      bonds[existingIdx] = { ...bonds[existingIdx], order };
+    } else {
+      trimHydrogensForBonds(atomAId, order);
+      trimHydrogensForBonds(atomBId, order);
+      bonds.push({ fromId: atomAId, toId: atomBId, order, stereo: 'NONE' });
+    }
+  } else {
+    trimHydrogensForBonds(atomAId, 1);
+    trimHydrogensForBonds(atomBId, 1);
+
+    const mid = {
+      x: (atomA.x + atomB.x) * 0.5,
+      y: (atomA.y + atomB.y) * 0.5,
+      z: (atomA.z + atomB.z) * 0.5,
+    };
+    const spanVec = {
+      x: atomB.x - atomA.x,
+      y: atomB.y - atomA.y,
+      z: atomB.z - atomA.z,
+    };
+    const spanLen = Math.hypot(spanVec.x, spanVec.y, spanVec.z) || 1;
+    const unitSpan = normalizeVec(spanVec);
+
+    // Compute centroid of remaining atoms to arch/fuse cleanly outward (avoiding interior ring clash)
+    const molCentroid = atoms.reduce(
+      (acc, a) => ({ x: acc.x + a.x, y: acc.y + a.y, z: acc.z + a.z }),
+      { x: 0, y: 0, z: 0 },
+    );
+    molCentroid.x /= Math.max(1, atoms.length);
+    molCentroid.y /= Math.max(1, atoms.length);
+    molCentroid.z /= Math.max(1, atoms.length);
+
+    let archDir = {
+      x: mid.x - molCentroid.x,
+      y: mid.y - molCentroid.y,
+      z: mid.z - molCentroid.z,
+    };
+    const par = archDir.x * unitSpan.x + archDir.y * unitSpan.y + archDir.z * unitSpan.z;
+    archDir = {
+      x: archDir.x - par * unitSpan.x,
+      y: archDir.y - par * unitSpan.y,
+      z: archDir.z - par * unitSpan.z,
+    };
+    if (Math.hypot(archDir.x, archDir.y, archDir.z) < 0.15) {
+      archDir = orthogonalBasis(unitSpan).v;
+    } else {
+      archDir = normalizeVec(archDir);
+    }
+
+    const perpSide = normalizeVec(crossVec(unitSpan, archDir));
+    const archHeight = Math.max(0.95, Math.min(1.55, 2.5 - spanLen * 0.35));
+    let nextId = atoms.reduce((m, a) => Math.max(m, a.id), -1) + 1;
+    const pushAtom = (el: string, pos: Vec3): Atom3D => {
+      const a: Atom3D = {
+        id: nextId++,
+        element: el,
+        x: Number(pos.x.toFixed(4)),
+        y: Number(pos.y.toFixed(4)),
+        z: Number(pos.z.toFixed(4)),
+        hybridization: el === 'H' ? 'NONE' : 'SP3',
+      };
+      atoms.push(a);
+      return a;
+    };
+
+    const addSaturatedHs = (node: Atom3D, outDir: Vec3) => {
+      const h1Dir = normalizeVec({
+        x: outDir.x * 0.72 + perpSide.x * 0.69,
+        y: outDir.y * 0.72 + perpSide.y * 0.69,
+        z: outDir.z * 0.72 + perpSide.z * 0.69,
+      });
+      const h2Dir = normalizeVec({
+        x: outDir.x * 0.72 - perpSide.x * 0.69,
+        y: outDir.y * 0.72 - perpSide.y * 0.69,
+        z: outDir.z * 0.72 - perpSide.z * 0.69,
+      });
+      const h1 = pushAtom('H', {
+        x: node.x + h1Dir.x * 1.09,
+        y: node.y + h1Dir.y * 1.09,
+        z: node.z + h1Dir.z * 1.09,
+      });
+      const h2 = pushAtom('H', {
+        x: node.x + h2Dir.x * 1.09,
+        y: node.y + h2Dir.y * 1.09,
+        z: node.z + h2Dir.z * 1.09,
+      });
+      bonds.push({ fromId: node.id, toId: h1.id, order: 1, stereo: 'NONE' });
+      bonds.push({ fromId: node.id, toId: h2.id, order: 1, stereo: 'NONE' });
+    };
+
+    if (mode === 'benzo-fuse' || mode === 'ch2x4-bridge') {
+      const isAromatic = mode === 'benzo-fuse';
+      const s = Math.max(1.36, Math.min(1.52, spanLen < 1.9 ? spanLen : spanLen * 0.54));
+      const sq3h = Math.sqrt(3) * 0.5 * s;
+      const sq3 = Math.sqrt(3) * s;
+      const z1 = isAromatic ? 0 : 0.24;
+      const z2 = isAromatic ? 0 : -0.24;
+
+      const coords: Vec3[] =
+        spanLen < 1.9
+          ? [
+              {
+                x: atomA.x - 0.5 * s * unitSpan.x + sq3h * archDir.x + perpSide.x * z1,
+                y: atomA.y - 0.5 * s * unitSpan.y + sq3h * archDir.y + perpSide.y * z1,
+                z: atomA.z - 0.5 * s * unitSpan.z + sq3h * archDir.z + perpSide.z * z1,
+              },
+              {
+                x: atomA.x + sq3 * archDir.x + perpSide.x * z2,
+                y: atomA.y + sq3 * archDir.y + perpSide.y * z2,
+                z: atomA.z + sq3 * archDir.z + perpSide.z * z2,
+              },
+              {
+                x: atomB.x + sq3 * archDir.x + perpSide.x * z1,
+                y: atomB.y + sq3 * archDir.y + perpSide.y * z1,
+                z: atomB.z + sq3 * archDir.z + perpSide.z * z1,
+              },
+              {
+                x: atomB.x + 0.5 * s * unitSpan.x + sq3h * archDir.x + perpSide.x * z2,
+                y: atomB.y + 0.5 * s * unitSpan.y + sq3h * archDir.y + perpSide.y * z2,
+                z: atomB.z + 0.5 * s * unitSpan.z + sq3h * archDir.z + perpSide.z * z2,
+              },
+            ]
+          : [
+              {
+                x: atomA.x + spanVec.x * 0.08 + archDir.x * 1.15 + perpSide.x * z1,
+                y: atomA.y + spanVec.y * 0.08 + archDir.y * 1.15 + perpSide.y * z1,
+                z: atomA.z + spanVec.z * 0.08 + archDir.z * 1.15 + perpSide.z * z1,
+              },
+              {
+                x: atomA.x + spanVec.x * 0.34 + archDir.x * 1.95 + perpSide.x * z2,
+                y: atomA.y + spanVec.y * 0.34 + archDir.y * 1.95 + perpSide.y * z2,
+                z: atomA.z + spanVec.z * 0.34 + archDir.z * 1.95 + perpSide.z * z2,
+              },
+              {
+                x: atomA.x + spanVec.x * 0.66 + archDir.x * 1.95 + perpSide.x * z1,
+                y: atomA.y + spanVec.y * 0.66 + archDir.y * 1.95 + perpSide.y * z1,
+                z: atomA.z + spanVec.z * 0.66 + archDir.z * 1.95 + perpSide.z * z1,
+              },
+              {
+                x: atomA.x + spanVec.x * 0.92 + archDir.x * 1.15 + perpSide.x * z2,
+                y: atomA.y + spanVec.y * 0.92 + archDir.y * 1.15 + perpSide.y * z2,
+                z: atomA.z + spanVec.z * 0.92 + archDir.z * 1.15 + perpSide.z * z2,
+              },
+            ];
+
+      const ringCenter = {
+        x: mid.x + sq3h * archDir.x,
+        y: mid.y + sq3h * archDir.y,
+        z: mid.z + sq3h * archDir.z,
+      };
+      const ringNodes = coords.map((p) => pushAtom('C', p));
+      bonds.push({ fromId: atomAId, toId: ringNodes[0].id, order: 1, stereo: 'NONE' });
+      bonds.push({
+        fromId: ringNodes[0].id,
+        toId: ringNodes[1].id,
+        order: isAromatic ? 2 : 1,
+        stereo: 'NONE',
+      });
+      bonds.push({ fromId: ringNodes[1].id, toId: ringNodes[2].id, order: 1, stereo: 'NONE' });
+      bonds.push({
+        fromId: ringNodes[2].id,
+        toId: ringNodes[3].id,
+        order: isAromatic ? 2 : 1,
+        stereo: 'NONE',
+      });
+      bonds.push({ fromId: ringNodes[3].id, toId: atomBId, order: 1, stereo: 'NONE' });
+
+      for (const rNode of ringNodes) {
+        const outDir = normalizeVec({
+          x: rNode.x - ringCenter.x,
+          y: rNode.y - ringCenter.y,
+          z: rNode.z - ringCenter.z,
+        });
+        if (isAromatic) {
+          const h = pushAtom('H', {
+            x: rNode.x + outDir.x * 1.09,
+            y: rNode.y + outDir.y * 1.09,
+            z: rNode.z + outDir.z * 1.09,
+          });
+          bonds.push({ fromId: rNode.id, toId: h.id, order: 1, stereo: 'NONE' });
+        } else {
+          addSaturatedHs(rNode, outDir);
+        }
+      }
+    } else if (mode === 'ch2x3-bridge') {
+      const s = Math.max(1.42, Math.min(1.56, spanLen < 1.9 ? spanLen : spanLen * 0.58));
+      const p1 = {
+        x: atomA.x - 0.309 * s * unitSpan.x + 0.951 * s * archDir.x + perpSide.x * 0.1,
+        y: atomA.y - 0.309 * s * unitSpan.y + 0.951 * s * archDir.y + perpSide.y * 0.1,
+        z: atomA.z - 0.309 * s * unitSpan.z + 0.951 * s * archDir.z + perpSide.z * 0.1,
+      };
+      const p2 = {
+        x: mid.x + 1.539 * s * archDir.x - perpSide.x * 0.28,
+        y: mid.y + 1.539 * s * archDir.y - perpSide.y * 0.28,
+        z: mid.z + 1.539 * s * archDir.z - perpSide.z * 0.28,
+      };
+      const p3 = {
+        x: atomB.x + 0.309 * s * unitSpan.x + 0.951 * s * archDir.x + perpSide.x * 0.1,
+        y: atomB.y + 0.309 * s * unitSpan.y + 0.951 * s * archDir.y + perpSide.y * 0.1,
+        z: atomB.z + 0.309 * s * unitSpan.z + 0.951 * s * archDir.z + perpSide.z * 0.1,
+      };
+      const ringCenter = {
+        x: mid.x + 0.688 * s * archDir.x,
+        y: mid.y + 0.688 * s * archDir.y,
+        z: mid.z + 0.688 * s * archDir.z,
+      };
+      const ringNodes = [p1, p2, p3].map((p) => pushAtom('C', p));
+      bonds.push({ fromId: atomAId, toId: ringNodes[0].id, order: 1, stereo: 'NONE' });
+      bonds.push({ fromId: ringNodes[0].id, toId: ringNodes[1].id, order: 1, stereo: 'NONE' });
+      bonds.push({ fromId: ringNodes[1].id, toId: ringNodes[2].id, order: 1, stereo: 'NONE' });
+      bonds.push({ fromId: ringNodes[2].id, toId: atomBId, order: 1, stereo: 'NONE' });
+      for (const rNode of ringNodes) {
+        const outDir = normalizeVec({
+          x: rNode.x - ringCenter.x,
+          y: rNode.y - ringCenter.y,
+          z: rNode.z - ringCenter.z,
+        });
+        addSaturatedHs(rNode, outDir);
+      }
+    } else if (mode === 'ch2ch2-bridge' || mode === 'chch-bridge') {
+      const isDouble = mode === 'chch-bridge';
+      const p1 = {
+        x: atomA.x + spanVec.x * 0.28 + archDir.x * archHeight,
+        y: atomA.y + spanVec.y * 0.28 + archDir.y * archHeight,
+        z: atomA.z + spanVec.z * 0.28 + archDir.z * archHeight,
+      };
+      const p2 = {
+        x: atomA.x + spanVec.x * 0.72 + archDir.x * archHeight,
+        y: atomA.y + spanVec.y * 0.72 + archDir.y * archHeight,
+        z: atomA.z + spanVec.z * 0.72 + archDir.z * archHeight,
+      };
+      const b1 = pushAtom('C', p1);
+      const b2 = pushAtom('C', p2);
+      bonds.push({ fromId: atomAId, toId: b1.id, order: 1, stereo: 'NONE' });
+      bonds.push({ fromId: b1.id, toId: b2.id, order: isDouble ? 2 : 1, stereo: 'NONE' });
+      bonds.push({ fromId: b2.id, toId: atomBId, order: 1, stereo: 'NONE' });
+
+      for (const bNode of [b1, b2]) {
+        if (isDouble) {
+          const h = pushAtom('H', {
+            x: bNode.x + archDir.x * 1.09,
+            y: bNode.y + archDir.y * 1.09,
+            z: bNode.z + archDir.z * 1.09,
+          });
+          bonds.push({ fromId: bNode.id, toId: h.id, order: 1, stereo: 'NONE' });
+        } else {
+          addSaturatedHs(bNode, archDir);
+        }
+      }
+    } else {
+      const bridgeEl = mode === 'o-bridge' ? 'O' : mode === 'nh-bridge' ? 'N' : 'C';
+      const bridgePos = {
+        x: mid.x + archDir.x * archHeight,
+        y: mid.y + archDir.y * archHeight,
+        z: mid.z + archDir.z * archHeight,
+      };
+      const bNode = pushAtom(bridgeEl, bridgePos);
+      bonds.push({ fromId: atomAId, toId: bNode.id, order: 1, stereo: 'NONE' });
+      bonds.push({ fromId: bNode.id, toId: atomBId, order: 1, stereo: 'NONE' });
+
+      if (bridgeEl === 'C') {
+        addSaturatedHs(bNode, archDir);
+      } else if (bridgeEl === 'N') {
+        const h1 = pushAtom('H', {
+          x: bNode.x + archDir.x * 1.01,
+          y: bNode.y + archDir.y * 1.01,
+          z: bNode.z + archDir.z * 1.01,
+        });
+        bonds.push({ fromId: bNode.id, toId: h1.id, order: 1, stereo: 'NONE' });
+      }
+    }
+  }
+
+  const centered = centerAtoms(atoms);
+  const { annotatedAtoms, summary } = analyzeLocalStereochemistry(centered, bonds);
+  const nextConstraints = pruneGeometryConstraints(molecule.constraints, annotatedAtoms, bonds);
+
+  return {
+    ...molecule,
+    iupacName: `Custom Structure (${summary.formula})`,
+    commonName: mode === 'bond' ? 'Builder Compound' : 'Bicyclo Structure',
+    formula: summary.formula,
+    molecularWeight: summary.molecularWeight,
+    atoms: annotatedAtoms,
+    bonds,
+    constraints: nextConstraints,
+    symmetryPlanes: [],
+    source: 'BUILDER',
+  };
+}
+
+/**
+ * Replaces the chemical element of all selected atoms in a single undoable step.
+ */
+export function replaceElementOnAtoms(
+  molecule: Molecule3D,
+  atomIds: number[],
+  newElement: string,
+): Molecule3D {
+  if (atomIds.length === 0) return molecule;
+  const targetSet = new Set(atomIds);
+  const atomMap = new Map(molecule.atoms.map((a) => [a.id, a]));
+
+  const nextAtoms = molecule.atoms.map((a) => {
+    if (!targetSet.has(a.id)) return a;
+    let nextX = a.x;
+    let nextY = a.y;
+    let nextZ = a.z;
+    // If leaf atom (1 bond), smoothly rescale bond length to ideal length for the new element
+    const incident = molecule.bonds.filter((b) => b.fromId === a.id || b.toId === a.id);
+    if (incident.length === 1) {
+      const parentId = incident[0].fromId === a.id ? incident[0].toId : incident[0].fromId;
+      const parent = atomMap.get(parentId);
+      if (parent && !targetSet.has(parent.id)) {
+        const vec = { x: a.x - parent.x, y: a.y - parent.y, z: a.z - parent.z };
+        const dir = normalizeVec(vec);
+        const len = idealBondLength(parent.element, newElement, incident[0].order);
+        nextX = Number((parent.x + dir.x * len).toFixed(4));
+        nextY = Number((parent.y + dir.y * len).toFixed(4));
+        nextZ = Number((parent.z + dir.z * len).toFixed(4));
+      }
+    }
+    return {
+      ...a,
+      element: newElement,
+      x: nextX,
+      y: nextY,
+      z: nextZ,
+    };
+  });
+
+  const centered = centerAtoms(nextAtoms);
+  const { annotatedAtoms, summary } = analyzeLocalStereochemistry(centered, molecule.bonds);
+  const nextConstraints = pruneGeometryConstraints(molecule.constraints, annotatedAtoms, molecule.bonds);
+
+  return {
+    ...molecule,
+    iupacName: `Custom Structure (${summary.formula})`,
+    commonName: 'Builder Compound',
+    formula: summary.formula,
+    molecularWeight: summary.molecularWeight,
+    atoms: annotatedAtoms,
+    constraints: nextConstraints,
+    symmetryPlanes: [],
+    source: 'BUILDER',
+  };
+}
+
+/**
+ * Batch-attaches a builder piece/group/atom onto multiple selected target atoms simultaneously.
+ */
+export function attachBuilderPieceToAtoms(
+  molecule: Molecule3D,
+  targetAtomIds: number[],
+  pieceId: string,
+  requestedOrder: 1 | 2 | 3 = 1,
+  requestedStereo: BondStereo = 'NONE',
+): Molecule3D {
+  const uniqueIds = Array.from(new Set(targetAtomIds));
+  if (uniqueIds.length <= 1) {
+    return attachBuilderPiece(
+      molecule,
+      uniqueIds[0] ?? null,
+      pieceId,
+      requestedOrder,
+      requestedStereo,
+    );
+  }
+  let current = molecule;
+  for (const id of uniqueIds) {
+    if (!current.atoms.some((a) => a.id === id)) continue;
+    current = attachBuilderPiece(current, id, pieceId, requestedOrder, requestedStereo);
+  }
+  return current;
+}
+
+/**
+ * Caps any under-valent heavy atoms (or only selected heavy atoms) up to standard valence with 3D hydrogens.
+ */
+export function capOpenValencesWithHydrogen(
+  molecule: Molecule3D,
+  targetAtomIds?: number[],
+): Molecule3D {
+  let atoms = molecule.atoms.map((a) => ({ ...a }));
+  const bonds = molecule.bonds.map((b) => ({ ...b }));
+  const filterSet = targetAtomIds && targetAtomIds.length > 0 ? new Set(targetAtomIds) : null;
+
+  let nextId = atoms.reduce((m, a) => Math.max(m, a.id), -1) + 1;
+  let changed = false;
+
+  const snapshotIds = atoms.map((a) => a.id);
+  for (const id of snapshotIds) {
+    if (filterSet && !filterSet.has(id)) continue;
+    const atom = atoms.find((a) => a.id === id);
+    if (!atom || atom.element === 'H' || atom.element === 'D') continue;
+    const maxVal = getStandardValence(atom.element);
+    let usedVal = bonds
+      .filter((b) => b.fromId === atom.id || b.toId === atom.id)
+      .reduce((sum, b) => sum + b.order, 0);
+
+    while (usedVal < maxVal) {
+      const neighbors = bonds
+        .filter((b) => b.fromId === atom.id || b.toId === atom.id)
+        .map((b) => atoms.find((x) => x.id === (b.fromId === atom.id ? b.toId : b.fromId)))
+        .filter((x): x is Atom3D => Boolean(x));
+      const hDir = findOptimalVseprDirection(atom, neighbors, 1);
+      const hAtom: Atom3D = {
+        id: nextId++,
+        element: 'H',
+        x: Number((atom.x + hDir.x * 1.09).toFixed(4)),
+        y: Number((atom.y + hDir.y * 1.09).toFixed(4)),
+        z: Number((atom.z + hDir.z * 1.09).toFixed(4)),
+        hybridization: 'NONE',
+      };
+      atoms.push(hAtom);
+      bonds.push({ fromId: atom.id, toId: hAtom.id, order: 1, stereo: 'NONE' });
+      usedVal += 1;
+      changed = true;
+    }
+  }
+
+  if (!changed) return molecule;
+  const centered = centerAtoms(atoms);
+  const { annotatedAtoms, summary } = analyzeLocalStereochemistry(centered, bonds);
+  return {
+    ...molecule,
+    iupacName: `Custom Structure (${summary.formula})`,
+    commonName: 'Builder Compound',
+    formula: summary.formula,
+    molecularWeight: summary.molecularWeight,
+    atoms: annotatedAtoms,
+    bonds,
     symmetryPlanes: [],
     source: 'BUILDER',
   };
